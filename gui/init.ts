@@ -3,9 +3,9 @@ import ui from "@opencode/ui"
 import { layout, type GraphRow } from "./graph"
 import type {
   Branch,
+  CanvasOp,
   Commit,
   CommitDetails,
-  DiffDocument,
   FileChange,
   LogScope,
   Overview,
@@ -14,9 +14,8 @@ import type {
   Stash,
   StashPreview,
   Tag,
-  Unpushed,
   UiNode,
-  View,
+  Unpushed,
 } from "./types"
 
 // Phase 3: the real GUI — a local, read-only git overview (AGENTS.md §2).
@@ -117,13 +116,13 @@ interface State {
   detailsLoading: boolean
   detailsError?: string
   commitDiffText?: string
-  commitDiffDoc?: DiffDocument | null
+  commitDiffDoc?: unknown
   branches: Branch[]
   tags: Tag[]
   stashes: Stash[]
   selectedFile?: string
   fileDiffText?: string
-  fileDiffDoc?: DiffDocument | null
+  fileDiffDoc?: unknown
   fileDiffLoading: boolean
   fileDiffError?: string
   selectedStash?: string
@@ -137,10 +136,11 @@ export default plugin.defineWindow((ctx) => {
   const Server = ctx.GetService("Server")
   // The Diff service backs ui.diffView. Look it up lazily and defensively: if
   // this host build lacks it, the panel keeps working through the text
-  // fallback instead of failing the whole half at setup.
-  let diffService: { FromPatch(text: string): DiffDocument } | null = null
+  // fallback instead of failing the whole half at setup. Untyped on purpose —
+  // an inline method-signature type is outside the transformer's proven grammar.
+  let diffService = null
   let diffLookupDone = false
-  function diffOf(): { FromPatch(text: string): DiffDocument } | null {
+  function diffOf() {
     if (!diffLookupDone) {
       diffLookupDone = true
       try {
@@ -375,7 +375,8 @@ export default plugin.defineWindow((ctx) => {
   // File diffs (Changes tab).
   // -----------------------------------------------------------------------
 
-  function fileEntries(overview: Overview | null | undefined): FileEntry[] {
+  function fileEntries(state: State): FileEntry[] {
+    const overview = state.overview
     if (!overview) return []
     const out: FileEntry[] = []
     for (const file of overview.files) {
@@ -473,16 +474,7 @@ export default plugin.defineWindow((ctx) => {
     const width = Math.max(20, lanes * GRAPH_LANE_WIDTH)
     const height = GRAPH_ROW_HEIGHT
     const x = (lane: number) => lane * GRAPH_LANE_WIDTH + GRAPH_LANE_WIDTH / 2
-    const shapes: {
-      kind: "line" | "circle"
-      from?: [number, number]
-      to?: [number, number]
-      center?: [number, number]
-      radius?: number
-      color: string
-      width?: number
-      fill?: string
-    }[] = []
+    const shapes: CanvasOp[] = []
     for (const edge of row.edges) {
       const color = laneColor(edge.color)
       const fx = x(edge.from)
@@ -501,7 +493,7 @@ export default plugin.defineWindow((ctx) => {
         shapes.push({ kind: "line", from: [fx, height / 2], to: [tx, height], color, width: 1.5 })
       }
     }
-    shapes.push({ kind: "circle", center: [x(row.col), height / 2], radius: 4, color: laneColor(row.color), fill: laneColor(row.color) })
+    shapes.push({ kind: "circle", center: [x(row.col), height / 2], radius: 4, fill: laneColor(row.color) })
     return ui.canvas({ w: width, h: height, viewBox: [width, height], shapes })
   }
 
@@ -564,7 +556,7 @@ export default plugin.defineWindow((ctx) => {
   }
 
   /** A diff pane: native diffView for a built document, clipped text otherwise. */
-  function diffPane(key: string, doc: DiffDocument | null | undefined, text: string | undefined): UiNode | null {
+  function diffPane(key: string, doc: unknown, text: string | undefined): UiNode | null {
     if (doc) {
       const lineCount = (text ?? "").split(/\r?\n/).length
       const height = Math.max(120, Math.min(460, lineCount * 18 + 28))
@@ -589,7 +581,7 @@ export default plugin.defineWindow((ctx) => {
   // Panel builders.
   // -----------------------------------------------------------------------
 
-  function buildHeader(view: View, state: State): UiNode {
+  function buildHeader(view, state): UiNode {
     const overview = state.overview
     const chips: UiNode[] = []
     if (overview) {
@@ -637,7 +629,7 @@ export default plugin.defineWindow((ctx) => {
     ].filter(Boolean) as UiNode[])
   }
 
-  function buildTabs(view: View, state: State): UiNode {
+  function buildTabs(view, state): UiNode {
     const fileCount = state.overview?.files?.length ?? 0
     const stashCount = state.overview?.stashes ?? 0
     const items = TABS.map((tab) => ({
@@ -658,7 +650,7 @@ export default plugin.defineWindow((ctx) => {
         value: state.tab,
         variant: "underline",
         size: "small",
-        onChange: view.Handler((event: { value?: unknown }) => {
+        onChange: view.Handler((event) => {
           const next = event.value as Tab | undefined
           if (!next || next === state.tab) return
           state.tab = next
@@ -668,7 +660,7 @@ export default plugin.defineWindow((ctx) => {
     ])
   }
 
-  function buildCommitRow(view: View, state: State, index: number): UiNode {
+  function buildCommitRow(view, state, index: number): UiNode {
     const commit = state.commits[index]
     if (!commit) return ui.box({})
     const row = state.graph.rows[index]
@@ -745,7 +737,7 @@ export default plugin.defineWindow((ctx) => {
     return ui.col({ key: `commit-block:${commit.hash}`, w: "full", gap: 0 }, children)
   }
 
-  function buildHistory(view: View, state: State): UiNode {
+  function buildHistory(view, state): UiNode {
     const unpushed = state.unpushed
     const nodes: UiNode[] = [
       ui.row({ key: "history-toolbar", w: "full", px: 10, pt: 8, pb: 6, gap: 8, align: "center" }, [
@@ -754,7 +746,7 @@ export default plugin.defineWindow((ctx) => {
           items: SCOPES.map((scope) => ({ id: scope.id, label: scope.label })),
           value: state.scope,
           showLabels: true,
-          onChange: view.Handler((event: { value?: unknown }) => {
+          onChange: view.Handler((event) => {
             const next = event.value as LogScope | undefined
             if (!next || next === state.scope || state.refreshing) return
             state.scope = next
@@ -791,15 +783,15 @@ export default plugin.defineWindow((ctx) => {
         count: state.commits.length,
         estimatedRowHeight: COMMIT_ROW_HEIGHT,
         version: `${state.version}:${state.commits.length}:${state.scope}`,
-        rowKey: (index: number) => state.commits[index]?.hash ?? String(index),
-        renderRow: (index: number) => buildCommitRow(view, state, index),
+        rowKey: (index) => state.commits[index]?.hash ?? String(index),
+        renderRow: (index) => buildCommitRow(view, state, index),
       }),
     )
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
 
-  function buildFileRow(view: View, state: State, index: number): UiNode {
-    const entries = fileEntries(state.overview)
+  function buildFileRow(view, state, index: number): UiNode {
+    const entries = fileEntries(state)
     const entry = entries[index]
     if (!entry) return ui.box({})
     const selected = state.selectedFile === entry.key
@@ -829,7 +821,7 @@ export default plugin.defineWindow((ctx) => {
     )
   }
 
-  function buildChanges(view: View, state: State): UiNode {
+  function buildChanges(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
       nodes.push(messageBox("Not a git repository."))
@@ -844,7 +836,7 @@ export default plugin.defineWindow((ctx) => {
         ui.row({ key: "changes-meta", w: "full", px: 12, pb: 6, gap: 10 }, facts.length > 0 ? facts : [ui.text("clean checkout", { size: 11, color: "text-weaker" })]),
       )
     }
-    const entries = fileEntries(overview)
+    const entries = fileEntries(state)
     if (entries.length === 0) {
       nodes.push(messageBox(state.loading ? "Loading changes…" : "Working tree clean — nothing to show."))
     } else {
@@ -856,8 +848,8 @@ export default plugin.defineWindow((ctx) => {
           count: entries.length,
           estimatedRowHeight: FILE_ROW_HEIGHT,
           version: `${state.version}:${entries.length}`,
-          rowKey: (index: number) => entries[index]?.key ?? String(index),
-          renderRow: (index: number) => buildFileRow(view, state, index),
+          rowKey: (index) => entries[index]?.key ?? String(index),
+          renderRow: (index) => buildFileRow(view, state, index),
         }),
       )
     }
@@ -878,7 +870,7 @@ export default plugin.defineWindow((ctx) => {
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
 
-  function buildBranchRow(view: View, state: State, index: number): UiNode {
+  function buildBranchRow(view, state, index: number): UiNode {
     const branch = state.branches[index]
     if (!branch) return ui.box({})
     const badges: UiNode[] = []
@@ -924,7 +916,7 @@ export default plugin.defineWindow((ctx) => {
     )
   }
 
-  function buildBranches(view: View, state: State): UiNode {
+  function buildBranches(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
       nodes.push(messageBox("Not a git repository."))
@@ -941,8 +933,8 @@ export default plugin.defineWindow((ctx) => {
           count: state.branches.length,
           estimatedRowHeight: BRANCH_ROW_HEIGHT,
           version: `${state.version}:${state.branches.length}`,
-          rowKey: (index: number) => state.branches[index]?.name ?? String(index),
-          renderRow: (index: number) => buildBranchRow(view, state, index),
+          rowKey: (index) => state.branches[index]?.name ?? String(index),
+          renderRow: (index) => buildBranchRow(view, state, index),
         }),
       )
     }
@@ -967,7 +959,7 @@ export default plugin.defineWindow((ctx) => {
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
 
-  function buildStash(view: View, state: State): UiNode {
+  function buildStash(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
       nodes.push(messageBox("Not a git repository."))
@@ -1027,7 +1019,7 @@ export default plugin.defineWindow((ctx) => {
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
 
-  function buildPanel(view: View, state: State): UiNode {
+  function buildPanel(view, state): UiNode {
     const body =
       state.tab === "history"
         ? buildHistory(view, state)
@@ -1069,7 +1061,7 @@ export default plugin.defineWindow((ctx) => {
         void refresh(state)
       }
     },
-    render: (view: View, props: PanelProps) => {
+    render: (view, props: PanelProps) => {
       const state = stateFor(props)
       ensureStarted(state)
       return view.Memo("git-panel", `${state.version}`, () => buildPanel(view, state))

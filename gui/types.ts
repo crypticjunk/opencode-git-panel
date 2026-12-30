@@ -5,6 +5,14 @@
 //
 // Adapted from the audited fork tsjworldcode/opencode-github-panel@0.8.3
 // (MIT): the read-only local-git subset.
+//
+// GRAMMAR RULE for this folder: the desktop's embedded transformer type-strips
+// these files at load time, and its proven grammar (the fork's gui/, contract
+// 1.22) has NO tuple types, NO method signatures in interfaces, NO `| { ... }`
+// object unions and NO `=>` type syntax here. Stick to: interfaces with simple
+// properties, optional (`?`) properties, `| null` / literal unions, type
+// aliases, `unknown`, `X[]` arrays, and `as` casts in code. When in doubt,
+// drop the annotation — the desktop never type-checks.
 
 /** A decoration on a log entry: HEAD, a branch, a remote branch or a tag. */
 export interface Ref {
@@ -125,37 +133,34 @@ export type LogScope = "current" | "local" | "all"
 // ---------------------------------------------------------------------------
 // GUI-local shapes.
 //
-// The host's @opencode/plugin type declarations ship with the published
-// package; this project loads its GUI folder without node_modules (the desktop
-// app strips types and never type-checks), so the few ambient shapes the GUI
-// references are declared here. They are annotations only — runtime behaviour
-// comes from the host.
+// Annotations only — the runtime behaviour comes from the host. Kept inside
+// the proven grammar above (see the note at the top).
 // ---------------------------------------------------------------------------
 
 /** Any node tree the ui.* builders return. */
 export type UiNode = unknown
 
-/** A literal color, as ui.hex accepts; semantic tokens are plain strings. */
-export type Color = string
+/** The panel view: memoised frames and lifecycle-bound handlers. Untyped on
+ *  purpose — a method-signature interface is outside the proven grammar. */
 
-/** The panel view: memoised frames and lifecycle-bound handlers. */
-export interface View {
-  Memo(key: string, version: string, build: () => UiNode): UiNode
-  Handler<T>(handler: T): T
-}
-
-/** A native diff document, built by the Diff service's FromPatch. */
-export interface DiffDocument {
-  Close(): void
-}
-
-/** The canvas shapes the graph draws (subset of the host's CanvasOp). */
-export type CanvasOp =
-  | { kind: "line"; from: [number, number]; to: [number, number]; color: string; width: number }
-  | { kind: "circle"; center: [number, number]; radius: number; fill: string }
+/** A native diff document, built by the Diff service's FromPatch. Untyped
+ *  (`unknown`) for the same reason. */
 
 /** What the host passes to the panel's render callback. */
 export interface PanelProps {
   sessionId?: string
   directory?: string
+}
+
+/** One canvas shape: lines and circles, the subset ui.canvas draws here.
+ *  Flat interface with optional fields — no tuples, no object unions. */
+export interface CanvasOp {
+  kind: string
+  from?: number[]
+  to?: number[]
+  center?: number[]
+  radius?: number
+  color?: string
+  width?: number
+  fill?: string
 }
