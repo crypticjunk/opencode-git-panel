@@ -7,7 +7,7 @@ OpenCode window — no separate Git client, no GitHub.
 > **Local only · read only.** No network, no tokens, no writes. The plugin declares a
 > single capability (`server-rpc`) and OpenCode enforces it at runtime.
 
-<!-- Screenshot: a capture of the panel in the OpenCode desktop UI goes here. -->
+![Git Panel — History tab with the commit graph](docs/screenshot.png)
 
 ## Features
 
