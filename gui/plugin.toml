@@ -4,5 +4,5 @@ name = "Git Panel"
 version = "0.1.0"
 contract = "1.22"
 entry = "init.ts"
-description = "Spike: local read-only Git overview panel (commit graph, branches, diffs, stash)."
+description = "Local read-only Git overview panel: commit graph, branches, merges, tags, diffs, unpushed commits, stash (view-only)."
 capabilities = ["server-rpc"]
