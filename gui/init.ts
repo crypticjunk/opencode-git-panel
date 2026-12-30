@@ -304,6 +304,13 @@ export default plugin.defineWindow((ctx) => {
       })
       state.commits = commits
       rebuildGraph(state)
+      // The expanded commit may not exist in the new scope; drop the expansion.
+      if (state.expandedHash && !commits.some((item) => item.hash === state.expandedHash)) {
+        state.expandedHash = undefined
+        state.details = null
+        setDiffDoc(state, "commitDiffDoc", undefined)
+        state.commitDiffText = undefined
+      }
       state.error = undefined
     } catch (error) {
       state.error = error instanceof Error ? error.message : String(error)
@@ -314,7 +321,7 @@ export default plugin.defineWindow((ctx) => {
   }
 
   // -----------------------------------------------------------------------
-  // Commit details + per-commit diff (History tab, inline expansion).
+  // Commit details + per-commit diff (History tab; the patch pane renders below the list).
   // -----------------------------------------------------------------------
 
   function setDiffDoc(state: State, key: "commitDiffDoc" | "fileDiffDoc", text: string | undefined) {
@@ -705,7 +712,9 @@ export default plugin.defineWindow((ctx) => {
 
     if (!expanded) return main
 
-    // Expanded: commit details + the per-commit patch.
+    // Expanded: commit details only. The patch renders below the commit list
+    // (buildHistory): ui.diffView with a custom DiffDocument needs the plugin's
+    // surface render context, which virtual rows do not provide.
     const details = state.details
     const children: UiNode[] = [main]
     const block: UiNode[] = []
@@ -729,8 +738,6 @@ export default plugin.defineWindow((ctx) => {
         )
       }
     }
-    const diff = diffPane(`commit-diff:${commit.hash}`, state.commitDiffDoc, state.commitDiffText)
-    if (diff) block.push(ui.box({ key: `diff-wrap:${commit.hash}`, w: "full", mt: 6 }, [diff]))
     if (block.length > 0) {
       children.push(ui.col({ key: `details:${commit.hash}`, w: "full", px: 10, pb: 8, gap: 6 }, block))
     }
@@ -787,6 +794,19 @@ export default plugin.defineWindow((ctx) => {
         renderRow: (index) => buildCommitRow(view, state, index),
       }),
     )
+    // Per-commit patch below the list — outside the virtualList, like the Changes
+    // tab: a custom DiffDocument only renders inside the plugin's surface render
+    // pass (ui.diffView resolves its owning plugin from the render context, which
+    // virtual rows do not carry).
+    const diff = diffPane("commit-diff", state.commitDiffDoc, state.commitDiffText)
+    if (diff) {
+      nodes.push(
+        ui.box(
+          { key: "commit-diff-wrap", w: "full", ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
+          [ui.col({ w: "full", px: 10, py: 8, gap: 6 }, [diff])],
+        ),
+      )
+    }
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
 
