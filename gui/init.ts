@@ -53,6 +53,12 @@ const BRANCH_ROW_HEIGHT = 44
 const FILE_ROW_HEIGHT = 32
 /** Corner radius used on rows and panes. */
 const ROW_RADIUS = 6
+/** Initial height of the list pane in a resizable list/diff split, in logical points.
+ *  `ui.splitPane` (contract 1.15) sizes its first pane from `size`; the host persists a
+ *  user-dragged height per pane key for the window's lifetime, so this is only the start. */
+const SPLIT_LIST_SIZE = 320
+/** Smallest the list pane may be shrunk to while dragging the split divider. */
+const SPLIT_LIST_MIN_SIZE = 120
 /** Lane colours for the graph, cycled by lane index (the fork's palette). */
 const LANE_COLORS = [
   "#4f8cff",
@@ -565,9 +571,9 @@ export default plugin.defineWindow((ctx) => {
   /** A diff pane: native diffView for a built document, clipped text otherwise. */
   function diffPane(key: string, doc: unknown, text: string | undefined): UiNode | null {
     if (doc) {
-      const lineCount = (text ?? "").split(/\r?\n/).length
-      const height = Math.max(120, Math.min(460, lineCount * 18 + 28))
-      return ui.diffView({ key, w: "full", h: height, diff: doc, mode: "unified" })
+      // Grow inside the resizable split pane — the divider sets the visible height
+      // and the host persists a dragged height per pane key.
+      return ui.diffView({ key, w: "full", grow: 1, diff: doc, mode: "unified" })
     }
     if (!text) return null
     return ui.box(
@@ -782,30 +788,40 @@ export default plugin.defineWindow((ctx) => {
       nodes.push(messageBox(state.overview?.head ? "No commits in this scope." : "No commits yet."))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
-    nodes.push(
-      ui.virtualList({
-        key: "commits",
-        w: "full",
-        grow: 1,
-        count: state.commits.length,
-        estimatedRowHeight: COMMIT_ROW_HEIGHT,
-        version: `${state.version}:${state.commits.length}:${state.scope}`,
-        rowKey: (index) => state.commits[index]?.hash ?? String(index),
-        renderRow: (index) => buildCommitRow(view, state, index),
-      }),
-    )
+    const list = ui.virtualList({
+      key: "commits",
+      w: "full",
+      grow: 1,
+      count: state.commits.length,
+      estimatedRowHeight: COMMIT_ROW_HEIGHT,
+      version: `${state.version}:${state.commits.length}:${state.scope}`,
+      rowKey: (index) => state.commits[index]?.hash ?? String(index),
+      renderRow: (index) => buildCommitRow(view, state, index),
+    })
     // Per-commit patch below the list — outside the virtualList, like the Changes
     // tab: a custom DiffDocument only renders inside the plugin's surface render
     // pass (ui.diffView resolves its owning plugin from the render context, which
     // virtual rows do not carry).
+    //
+    // The split divider is the patch pane's top edge: pointer-drag (or Shift+Arrow)
+    // resizes it, and the host persists the dragged height per pane key — so no
+    // state or onResize wiring is needed here.
     const diff = diffPane("commit-diff", state.commitDiffDoc, state.commitDiffText)
     if (diff) {
       nodes.push(
-        ui.box(
-          { key: "commit-diff-wrap", w: "full", ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
-          [ui.col({ w: "full", px: 10, py: 8, gap: 6 }, [diff])],
+        ui.splitPane(
+          { key: "history-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
+          {
+            first: list,
+            second: ui.box(
+              { key: "commit-diff-wrap", w: "full", grow: 1, ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
+              [ui.col({ w: "full", grow: 1, px: 10, py: 8, gap: 6 }, [diff])],
+            ),
+          },
         ),
       )
+    } else {
+      nodes.push(list)
     }
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
@@ -857,23 +873,21 @@ export default plugin.defineWindow((ctx) => {
       )
     }
     const entries = fileEntries(state)
-    if (entries.length === 0) {
-      nodes.push(messageBox(state.loading ? "Loading changes…" : "Working tree clean — nothing to show."))
-    } else {
-      nodes.push(
-        ui.virtualList({
-          key: "files",
-          w: "full",
-          grow: 1,
-          count: entries.length,
-          estimatedRowHeight: FILE_ROW_HEIGHT,
-          version: `${state.version}:${entries.length}`,
-          rowKey: (index) => entries[index]?.key ?? String(index),
-          renderRow: (index) => buildFileRow(view, state, index),
-        }),
-      )
-    }
-    // Diff pane for the selected file.
+    const list: UiNode =
+      entries.length === 0
+        ? messageBox(state.loading ? "Loading changes…" : "Working tree clean — nothing to show.")
+        : ui.virtualList({
+            key: "files",
+            w: "full",
+            grow: 1,
+            count: entries.length,
+            estimatedRowHeight: FILE_ROW_HEIGHT,
+            version: `${state.version}:${entries.length}`,
+            rowKey: (index) => entries[index]?.key ?? String(index),
+            renderRow: (index) => buildFileRow(view, state, index),
+          })
+    // Diff pane for the selected file, below the list in a resizable split (the
+    // divider is its top edge; the host persists a dragged height per pane key).
     const pane: UiNode[] = []
     if (state.fileDiffLoading) pane.push(ui.text("Loading diff…", { size: 11, color: "text-weak" }))
     if (state.fileDiffError) pane.push(ui.text(state.fileDiffError, { size: 11, color: "status-danger", wrap: true }))
@@ -881,11 +895,19 @@ export default plugin.defineWindow((ctx) => {
     if (diff) pane.push(diff)
     if (pane.length > 0) {
       nodes.push(
-        ui.box(
-          { key: "file-diff-wrap", w: "full", ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
-          [ui.col({ w: "full", px: 10, py: 8, gap: 6 }, pane)],
+        ui.splitPane(
+          { key: "changes-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
+          {
+            first: list,
+            second: ui.box(
+              { key: "file-diff-wrap", w: "full", grow: 1, ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
+              [ui.col({ w: "full", grow: 1, px: 10, py: 8, gap: 6 }, pane)],
+            ),
+          },
         ),
       )
+    } else {
+      nodes.push(list)
     }
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
@@ -985,38 +1007,37 @@ export default plugin.defineWindow((ctx) => {
       nodes.push(messageBox("Not a git repository."))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
+    let list: UiNode
     if (state.stashes.length === 0) {
-      nodes.push(messageBox("No stashes. Stash management is out of scope — this tab is view-only."))
+      list = messageBox("No stashes. Stash management is out of scope — this tab is view-only.")
     } else {
-      nodes.push(
-        ui.col(
-          { key: "stash-list", w: "full", gap: 4, px: 10, py: 8 },
-          state.stashes.map((stash) => {
-            const selected = state.selectedStash === stash.selector
-            const row = ui.row(
-              {
-                key: `stash:${stash.selector}`,
-                w: "full",
-                px: 8,
-                py: 6,
-                gap: 8,
-                align: "center",
-                radius: ROW_RADIUS,
-                fill: selected ? "surface-selected" : undefined,
-                hover: "surface-hover",
-                onPress: () => {
-                  void loadStashPreview(state, stash.selector)
-                },
+      list = ui.col(
+        { key: "stash-list", w: "full", gap: 4, px: 10, py: 8 },
+        state.stashes.map((stash) => {
+          const selected = state.selectedStash === stash.selector
+          const row = ui.row(
+            {
+              key: `stash:${stash.selector}`,
+              w: "full",
+              px: 8,
+              py: 6,
+              gap: 8,
+              align: "center",
+              radius: ROW_RADIUS,
+              fill: selected ? "surface-selected" : undefined,
+              hover: "surface-hover",
+              onPress: () => {
+                void loadStashPreview(state, stash.selector)
               },
-              [
-                ui.badge({ key: `stash:${stash.selector}:badge`, text: stash.selector, variant: "subtle", mono: true }),
-                ui.text(stash.message, { size: 12, grow: 1, truncate: true }),
-                ui.text(stash.date, { size: 10, color: "text-weaker" }),
-              ],
-            )
-            return row
-          }),
-        ),
+            },
+            [
+              ui.badge({ key: `stash:${stash.selector}:badge`, text: stash.selector, variant: "subtle", mono: true }),
+              ui.text(stash.message, { size: 12, grow: 1, truncate: true }),
+              ui.text(stash.date, { size: 10, color: "text-weaker" }),
+            ],
+          )
+          return row
+        }),
       )
     }
     const pane: UiNode[] = []
@@ -1030,11 +1051,19 @@ export default plugin.defineWindow((ctx) => {
     }
     if (pane.length > 0) {
       nodes.push(
-        ui.box(
-          { key: "stash-preview-wrap", w: "full", ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
-          [ui.col({ w: "full", px: 10, py: 8, gap: 6 }, pane)],
+        ui.splitPane(
+          { key: "stash-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
+          {
+            first: list,
+            second: ui.box(
+              { key: "stash-preview-wrap", w: "full", grow: 1, ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
+              [ui.col({ w: "full", grow: 1, px: 10, py: 8, gap: 6 }, pane)],
+            ),
+          },
         ),
       )
+    } else {
+      nodes.push(list)
     }
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
