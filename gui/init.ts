@@ -905,7 +905,7 @@ export default plugin.defineWindow((ctx) => {
             branch.remote
               ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral" })
               : null,
-          ].filter(Boolean) as UiNode[],
+          ].filter(Boolean) as UiNode[]),
           ui.row({ key: `branch-meta:${branch.name}`, w: "full", gap: 8 }, [
             ui.text(branch.sha, { size: 10, color: "text-weaker", mono: true }),
             ui.text(relativeDate(branch.date), { size: 10, color: "text-weaker" }),
