@@ -135,7 +135,22 @@ interface State {
 export default plugin.defineWindow((ctx) => {
   const Layout = ctx.GetService("Layout")
   const Server = ctx.GetService("Server")
-  const Diff = ctx.GetService("Diff") as { FromPatch(text: string): DiffDocument }
+  // The Diff service backs ui.diffView. Look it up lazily and defensively: if
+  // this host build lacks it, the panel keeps working through the text
+  // fallback instead of failing the whole half at setup.
+  let diffService: { FromPatch(text: string): DiffDocument } | null = null
+  let diffLookupDone = false
+  function diffOf(): { FromPatch(text: string): DiffDocument } | null {
+    if (!diffLookupDone) {
+      diffLookupDone = true
+      try {
+        diffService = ctx.GetService("Diff")
+      } catch {
+        diffService = null
+      }
+    }
+    return diffService
+  }
   const redraw = ctx.CreateSignal()
 
   const states = new Map<string, State>()
@@ -179,7 +194,11 @@ export default plugin.defineWindow((ctx) => {
   function ensureStarted(state: State) {
     if (state.started) return
     state.started = true
-    void refresh(state)
+    // The fork's pattern: async work starts via task.spawn, never as a
+    // floating promise from the synchronous render callback.
+    task.spawn(async () => {
+      await refresh(state)
+    })
   }
 
   function bump(state: State) {
@@ -306,8 +325,10 @@ export default plugin.defineWindow((ctx) => {
     // Over-long patches fall back to clipped text; a native DiffDocument that
     // large is slow to build (the fork's bound).
     if (text.split(/\r?\n/).length > DIFF_DOC_MAX_LINES) return
+    const service = diffOf()
+    if (!service) return
     try {
-      state[key] = Diff.FromPatch(text)
+      state[key] = service.FromPatch(text)
     } catch {
       state[key] = null
     }
