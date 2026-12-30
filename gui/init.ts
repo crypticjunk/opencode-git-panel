@@ -805,19 +805,20 @@ export default plugin.defineWindow((ctx) => {
     //
     // The split divider is the patch pane's top edge: pointer-drag (or Shift+Arrow)
     // resizes it, and the host persists the dragged height per pane key — so no
-    // state or onResize wiring is needed here.
+    // state or onResize wiring is needed here. Children are positional:
+    // [list pane, diff pane] (the docs' { first, second } names the roles).
     const diff = diffPane("commit-diff", state.commitDiffDoc, state.commitDiffText)
     if (diff) {
       nodes.push(
         ui.splitPane(
           { key: "history-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
-          {
-            first: list,
-            second: ui.box(
+          [
+            list,
+            ui.box(
               { key: "commit-diff-wrap", w: "full", grow: 1, ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
               [ui.col({ w: "full", grow: 1, px: 10, py: 8, gap: 6 }, [diff])],
             ),
-          },
+          ],
         ),
       )
     } else {
@@ -897,13 +898,13 @@ export default plugin.defineWindow((ctx) => {
       nodes.push(
         ui.splitPane(
           { key: "changes-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
-          {
-            first: list,
-            second: ui.box(
+          [
+            list,
+            ui.box(
               { key: "file-diff-wrap", w: "full", grow: 1, ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
               [ui.col({ w: "full", grow: 1, px: 10, py: 8, gap: 6 }, pane)],
             ),
-          },
+          ],
         ),
       )
     } else {
@@ -1053,13 +1054,13 @@ export default plugin.defineWindow((ctx) => {
       nodes.push(
         ui.splitPane(
           { key: "stash-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
-          {
-            first: list,
-            second: ui.box(
+          [
+            list,
+            ui.box(
               { key: "stash-preview-wrap", w: "full", grow: 1, ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
               [ui.col({ w: "full", grow: 1, px: 10, py: 8, gap: 6 }, pane)],
             ),
-          },
+          ],
         ),
       )
     } else {
