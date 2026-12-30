@@ -1,0 +1,11 @@
+{
+  "name": "opencode-git-panel",
+  "version": "0.1.0",
+  "description": "Local, read-only Git overview panel for OpenCode Desktop: commit graph, branches, diffs, unpushed commits, stash.",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./gui-experimental": "./gui/plugin.toml"
+  },
+  "files": ["src", "gui"]
+}
