@@ -594,6 +594,17 @@ export default plugin.defineWindow((ctx) => {
   // Panel builders.
   // -----------------------------------------------------------------------
 
+  /** `ui.splitPane` onResize wiring. The host persists the dragged height per pane
+   *  key, but only commits it in coarse ~32 pt buckets *while* a handler is attached
+   *  (without one, the size lands only on release). The handler just bumps: the
+   *  re-render reads the stored size back, so the panes follow the divider — and the
+   *  mid-drag re-render mounts the live height binding, making later pixels smooth. */
+  function splitResizeHandler(view, state) {
+    return view.Handler((event) => {
+      bump(state)
+    })
+  }
+
   function buildHeader(view, state): UiNode {
     const overview = state.overview
     const chips: UiNode[] = []
@@ -804,14 +815,14 @@ export default plugin.defineWindow((ctx) => {
     // virtual rows do not carry).
     //
     // The split divider is the patch pane's top edge: pointer-drag (or Shift+Arrow)
-    // resizes it, and the host persists the dragged height per pane key — so no
-    // state or onResize wiring is needed here. Children are positional:
+    // resizes it; onResize only bumps so the re-render reads back the height the
+    // host persisted (see splitResizeHandler). Children are positional:
     // [list pane, diff pane] (the docs' { first, second } names the roles).
     const diff = diffPane("commit-diff", state.commitDiffDoc, state.commitDiffText)
     if (diff) {
       nodes.push(
         ui.splitPane(
-          { key: "history-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
+          { key: "history-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
           [
             list,
             ui.box(
@@ -897,7 +908,7 @@ export default plugin.defineWindow((ctx) => {
     if (pane.length > 0) {
       nodes.push(
         ui.splitPane(
-          { key: "changes-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
+          { key: "changes-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
           [
             list,
             ui.box(
@@ -1053,7 +1064,7 @@ export default plugin.defineWindow((ctx) => {
     if (pane.length > 0) {
       nodes.push(
         ui.splitPane(
-          { key: "stash-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE },
+          { key: "stash-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
           [
             list,
             ui.box(
