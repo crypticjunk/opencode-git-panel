@@ -1,53 +1,1030 @@
 import plugin from "@opencode/plugin"
 import ui from "@opencode/ui"
+import { layout, type GraphRow } from "./graph"
+import type {
+  Branch,
+  Commit,
+  CommitDetails,
+  DiffDocument,
+  FileChange,
+  LogScope,
+  Overview,
+  PanelProps,
+  Ref,
+  Stash,
+  StashPreview,
+  Tag,
+  Unpushed,
+  UiNode,
+  View,
+} from "./types"
 
-// SPIKE (phase 1) + phase 2a: minimal Psychoscript GUI plugin with an RPC
-// round trip. Phase 1 validated plugin.toml (contract 1.22), the type-stripped
-// ESM entry and AddPanel/AddCommand. Phase 2a validates the GUI <-> server
-// data path: the button calls the server part's `ping` method through
-// Server.RpcAsync (server-rpc capability). The real git UI comes in phase 3.
+// Phase 3: the real GUI — a local, read-only git overview (AGENTS.md §2).
+// Four tabs: History (graph + commit details + per-commit diff), Changes
+// (working-tree/staged/untracked diffs), Branches (local + remote + tags)
+// and Stash (view-only list + preview; management stays out by design).
+//
+// Every server call goes through Server.RpcAsync with the session's directory
+// as cwd (server-rpc capability only). Patterns: view.Memo frames, view.Handler
+// for panel-level handlers, one State per session (props.sessionId +
+// props.directory), redraw via a signal — all proven in the phase 1/2a spike
+// and the audited fork.
+
+// ---------------------------------------------------------------------------
+// Constants (RULES.md §8: nothing unnamed that carries meaning).
+// ---------------------------------------------------------------------------
+
+/** How many commits one History load shows; the RPC schema caps at 500. */
+const COMMIT_LIMIT = 300
+/** Patches longer than this fall back to clipped text instead of a native DiffDocument (the fork's bound). */
+const DIFF_DOC_MAX_LINES = 1500
+/** Lines shown of an over-long text fallback, so the panel stays usable. */
+const DIFF_PREVIEW_LINES = 400
+/** Re-check on panel focus only when older than this, so rapid focus switches stay cheap. */
+const REFRESH_AFTER_MS = 5_000
+/** Lane width of the graph canvas, in px. */
+const GRAPH_LANE_WIDTH = 14
+/** Height of one graph canvas row, in px. */
+const GRAPH_ROW_HEIGHT = 30
+/** Estimated height of a collapsed commit row, for virtualList. */
+const COMMIT_ROW_HEIGHT = 52
+/** Estimated height of a branch row, for virtualList. */
+const BRANCH_ROW_HEIGHT = 44
+/** Estimated height of a file row, for virtualList. */
+const FILE_ROW_HEIGHT = 32
+/** Corner radius used on rows and panes. */
+const ROW_RADIUS = 6
+/** Lane colours for the graph, cycled by lane index (the fork's palette). */
+const LANE_COLORS = [
+  "#4f8cff",
+  "#f59e0b",
+  "#10b981",
+  "#ef4444",
+  "#a855f7",
+  "#06b6d4",
+  "#ec4899",
+  "#84cc16",
+  "#f97316",
+  "#14b8a6",
+  "#eab308",
+  "#8b5cf6",
+]
+
+type Tab = "history" | "changes" | "branches" | "stash"
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "history", label: "History" },
+  { id: "changes", label: "Changes" },
+  { id: "branches", label: "Branches" },
+  { id: "stash", label: "Stash" },
+]
+
+const SCOPES: { id: LogScope; label: string }[] = [
+  { id: "current", label: "HEAD" },
+  { id: "local", label: "Local" },
+  { id: "all", label: "All" },
+]
+
+/** A changes-tab file, sectioned the way the fork sections it. */
+type Section = "conflict" | "untracked" | "staged" | "unstaged"
+
+interface FileEntry {
+  key: string
+  file: FileChange
+  staged: boolean
+  section: Section
+}
+
+interface State {
+  sessionId: string
+  directory: string
+  /** The repository root once overview succeeded; the RPCs run there. */
+  cwd?: string
+  started: boolean
+  loading: boolean
+  refreshing: boolean
+  loadedAt: number
+  version: number
+  tab: Tab
+  scope: LogScope
+  error?: string
+  overview?: Overview | null
+  commits: Commit[]
+  graph: { rows: GraphRow[]; lanes: number }
+  unpushed?: Unpushed | null
+  expandedHash?: string
+  details?: CommitDetails | null
+  detailsLoading: boolean
+  detailsError?: string
+  commitDiffText?: string
+  commitDiffDoc?: DiffDocument | null
+  branches: Branch[]
+  tags: Tag[]
+  stashes: Stash[]
+  selectedFile?: string
+  fileDiffText?: string
+  fileDiffDoc?: DiffDocument | null
+  fileDiffLoading: boolean
+  fileDiffError?: string
+  selectedStash?: string
+  stashPreview?: StashPreview | null
+  stashPreviewLoading: boolean
+  stashPreviewError?: string
+}
+
 export default plugin.defineWindow((ctx) => {
   const Layout = ctx.GetService("Layout")
   const Server = ctx.GetService("Server")
-  const changed = ctx.CreateSignal()
+  const Diff = ctx.GetService("Diff") as { FromPatch(text: string): DiffDocument }
+  const redraw = ctx.CreateSignal()
 
-  type PingState =
-    | { tag: "idle" }
-    | { tag: "loading" }
-    | { tag: "ok"; text: string }
-    | { tag: "error"; text: string }
-  let ping: PingState = { tag: "idle" }
+  const states = new Map<string, State>()
 
-  async function runPing() {
-    ping = { tag: "loading" }
-    changed.Fire()
-    const res = await Server.RpcAsync("git-panel", "ping", {})
-    if (res.ok) {
-      // The RPC endpoint wraps the method result in { "output": ... }; unwrap
-      // defensively (the fork does the same).
-      const body = res.json as { output?: { message?: string; serverTime?: string } } | undefined
-      const out = body && typeof body === "object" && "output" in body ? body.output : undefined
-      ping = out?.message
-        ? { tag: "ok", text: `${out.message} (${out.serverTime ?? "no timestamp"})` }
-        : { tag: "ok", text: "ok (empty output)" }
+  // -----------------------------------------------------------------------
+  // State per session: a new (sessionId, directory) pair gets a fresh state.
+  // -----------------------------------------------------------------------
+
+  function createState(sessionId: string, directory: string): State {
+    return {
+      sessionId,
+      directory,
+      started: false,
+      loading: false,
+      refreshing: false,
+      loadedAt: 0,
+      version: 0,
+      tab: "history",
+      scope: "local",
+      commits: [],
+      graph: { rows: [], lanes: 1 },
+      branches: [],
+      tags: [],
+      stashes: [],
+      detailsLoading: false,
+      fileDiffLoading: false,
+      stashPreviewLoading: false,
+    }
+  }
+
+  function stateFor(props: PanelProps): State {
+    const sessionId = props.sessionId ?? "__default__"
+    const directory = props.directory ?? ""
+    const existing = states.get(sessionId)
+    if (existing && existing.directory === directory) return existing
+    const created = createState(sessionId, directory)
+    states.set(sessionId, created)
+    return created
+  }
+
+  function ensureStarted(state: State) {
+    if (state.started) return
+    state.started = true
+    void refresh(state)
+  }
+
+  function bump(state: State) {
+    state.version++
+    redraw.Fire()
+  }
+
+  // -----------------------------------------------------------------------
+  // Server RPCs. Every method takes cwd; the session directory also goes as
+  // the RpcAsync option (the fork passes both).
+  // -----------------------------------------------------------------------
+
+  async function call<T>(state: State, method: string, input: unknown): Promise<T> {
+    const response = await Server.RpcAsync<T>("git-panel", method, input, {
+      directory: state.directory,
+      timeout: 60,
+    })
+    if (!response.ok) {
+      // The server maps git failures onto its declared `failed` error; dig the
+      // message out of the body so git's own words reach the panel.
+      const body = response.json as
+        | { message?: unknown; error?: unknown; data?: { message?: unknown } }
+        | undefined
+      const fromBody = body && typeof body === "object" ? (body.message ?? body.data?.message ?? body.error) : undefined
+      const detail =
+        typeof fromBody === "string" && fromBody.trim()
+          ? fromBody
+          : response.error || `RPC ${method} failed (HTTP ${response.status ?? "?"})`
+      throw new Error(detail)
+    }
+    // The HTTP RPC endpoint wraps the method result in { "output": ... }.
+    const raw = response.json as { output?: T } | T | undefined
+    if (raw !== null && typeof raw === "object" && "output" in raw) {
+      return (raw as { output: T }).output
+    }
+    return raw as T
+  }
+
+  const cwdOf = (state: State) => state.cwd || state.directory
+
+  async function refresh(state: State) {
+    if (state.refreshing) return
+    state.refreshing = true
+    state.loading = true
+    bump(state)
+    try {
+      const overview = await call<Overview | null>(state, "overview", { cwd: state.directory })
+      state.overview = overview
+      if (!overview) {
+        // Not a repository: nothing else to load.
+        state.cwd = undefined
+        state.commits = []
+        state.graph = { rows: [], lanes: 1 }
+        state.branches = []
+        state.tags = []
+        state.stashes = []
+        state.unpushed = null
+      } else {
+        state.cwd = overview.root
+        const [commits, branches, tags, stashes, unpushed] = await Promise.all([
+          call<Commit[]>(state, "log", { cwd: overview.root, scope: state.scope, limit: COMMIT_LIMIT }),
+          call<Branch[]>(state, "branches", { cwd: overview.root }),
+          call<Tag[]>(state, "tags", { cwd: overview.root }),
+          call<Stash[]>(state, "stashList", { cwd: overview.root }),
+          call<Unpushed>(state, "unpushed", { cwd: overview.root }),
+        ])
+        state.commits = commits
+        rebuildGraph(state)
+        state.branches = branches
+        state.tags = tags
+        state.stashes = stashes
+        state.unpushed = unpushed
+      }
+      state.error = undefined
+    } catch (error) {
+      state.error = error instanceof Error ? error.message : String(error)
+    } finally {
+      state.refreshing = false
+      state.loading = false
+      state.loadedAt = Date.now()
+      bump(state)
+    }
+  }
+
+  function rebuildGraph(state: State) {
+    const rows = layout(
+      state.commits.map((commit) => ({ hash: commit.hash, parents: commit.parents })),
+    )
+    let lanes = 1
+    for (const row of rows) lanes = Math.max(lanes, row.width)
+    state.graph = { rows, lanes }
+  }
+
+  async function reloadCommits(state: State) {
+    if (state.refreshing || !state.overview) return
+    state.refreshing = true
+    bump(state)
+    try {
+      const commits = await call<Commit[]>(state, "log", {
+        cwd: cwdOf(state),
+        scope: state.scope,
+        limit: COMMIT_LIMIT,
+      })
+      state.commits = commits
+      rebuildGraph(state)
+      state.error = undefined
+    } catch (error) {
+      state.error = error instanceof Error ? error.message : String(error)
+    } finally {
+      state.refreshing = false
+      bump(state)
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Commit details + per-commit diff (History tab, inline expansion).
+  // -----------------------------------------------------------------------
+
+  function setDiffDoc(state: State, key: "commitDiffDoc" | "fileDiffDoc", text: string | undefined) {
+    const existing = state[key]
+    if (existing) existing.Close()
+    state[key] = null
+    if (!text || !text.trim()) return
+    // Over-long patches fall back to clipped text; a native DiffDocument that
+    // large is slow to build (the fork's bound).
+    if (text.split(/\r?\n/).length > DIFF_DOC_MAX_LINES) return
+    try {
+      state[key] = Diff.FromPatch(text)
+    } catch {
+      state[key] = null
+    }
+  }
+
+  async function toggleCommit(state: State, hash: string) {
+    if (state.expandedHash === hash) {
+      state.expandedHash = undefined
+      setDiffDoc(state, "commitDiffDoc", undefined)
+      state.commitDiffText = undefined
+      bump(state)
+      return
+    }
+    state.expandedHash = hash
+    state.details = null
+    state.detailsLoading = true
+    state.detailsError = undefined
+    state.commitDiffText = undefined
+    setDiffDoc(state, "commitDiffDoc", undefined)
+    bump(state)
+    try {
+      const cwd = cwdOf(state)
+      const [details, diff] = await Promise.all([
+        call<CommitDetails>(state, "show", { cwd, hash }),
+        call<{ patch: string }>(state, "commitDiff", { cwd, hash }),
+      ])
+      // The user may have collapsed or expanded another commit meanwhile.
+      if (state.expandedHash !== hash) return
+      state.details = details
+      state.commitDiffText = diff.patch
+      setDiffDoc(state, "commitDiffDoc", diff.patch)
+    } catch (error) {
+      if (state.expandedHash !== hash) return
+      state.detailsError = error instanceof Error ? error.message : String(error)
+    } finally {
+      if (state.expandedHash === hash) {
+        state.detailsLoading = false
+        bump(state)
+      }
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // File diffs (Changes tab).
+  // -----------------------------------------------------------------------
+
+  function fileEntries(overview: Overview | null | undefined): FileEntry[] {
+    if (!overview) return []
+    const out: FileEntry[] = []
+    for (const file of overview.files) {
+      const section: Section = file.conflicted
+        ? "conflict"
+        : file.untracked
+          ? "untracked"
+          : file.index !== "."
+            ? "staged"
+            : "unstaged"
+      out.push({ key: `${section}:${file.path}`, file, staged: section === "staged", section })
+    }
+    const order: Record<Section, number> = { conflict: 0, untracked: 1, staged: 2, unstaged: 3 }
+    out.sort((a, b) => order[a.section] - order[b.section])
+    return out
+  }
+
+  async function loadFileDiff(state: State, entry: FileEntry) {
+    if (state.selectedFile === entry.key && !state.fileDiffLoading) {
+      // Tapping the selected file again collapses its diff.
+      state.selectedFile = undefined
+      state.fileDiffText = undefined
+      setDiffDoc(state, "fileDiffDoc", undefined)
+      bump(state)
+      return
+    }
+    state.selectedFile = entry.key
+    state.fileDiffText = undefined
+    setDiffDoc(state, "fileDiffDoc", undefined)
+    state.fileDiffError = undefined
+    state.fileDiffLoading = true
+    bump(state)
+    try {
+      const res = await call<{ patch: string }>(state, "diff", {
+        cwd: cwdOf(state),
+        path: entry.file.path,
+        staged: entry.staged,
+        untracked: entry.file.untracked,
+      })
+      if (state.selectedFile !== entry.key) return
+      state.fileDiffText = res.patch
+      setDiffDoc(state, "fileDiffDoc", res.patch)
+    } catch (error) {
+      if (state.selectedFile !== entry.key) return
+      state.fileDiffError = error instanceof Error ? error.message : String(error)
+    } finally {
+      if (state.selectedFile === entry.key) {
+        state.fileDiffLoading = false
+        bump(state)
+      }
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Stash preview (Stash tab, view-only).
+  // -----------------------------------------------------------------------
+
+  async function loadStashPreview(state: State, selector: string) {
+    if (state.selectedStash === selector) {
+      state.selectedStash = undefined
+      state.stashPreview = null
+      bump(state)
+      return
+    }
+    state.selectedStash = selector
+    state.stashPreview = null
+    state.stashPreviewError = undefined
+    state.stashPreviewLoading = true
+    bump(state)
+    try {
+      const preview = await call<StashPreview>(state, "stashShow", { cwd: cwdOf(state), selector })
+      if (state.selectedStash !== selector) return
+      state.stashPreview = preview
+    } catch (error) {
+      if (state.selectedStash !== selector) return
+      state.stashPreviewError = error instanceof Error ? error.message : String(error)
+    } finally {
+      if (state.selectedStash === selector) {
+        state.stashPreviewLoading = false
+        bump(state)
+      }
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Small helpers.
+  // -----------------------------------------------------------------------
+
+  function laneColor(index: number): string {
+    return LANE_COLORS[index % LANE_COLORS.length] ?? "#4f8cff"
+  }
+
+  /** One commit's graph cell: lanes, edges and the commit's own dot. */
+  function graphCanvas(row: GraphRow, lanes: number): UiNode {
+    const width = Math.max(20, lanes * GRAPH_LANE_WIDTH)
+    const height = GRAPH_ROW_HEIGHT
+    const x = (lane: number) => lane * GRAPH_LANE_WIDTH + GRAPH_LANE_WIDTH / 2
+    const shapes: {
+      kind: "line" | "circle"
+      from?: [number, number]
+      to?: [number, number]
+      center?: [number, number]
+      radius?: number
+      color: string
+      width?: number
+      fill?: string
+    }[] = []
+    for (const edge of row.edges) {
+      const color = laneColor(edge.color)
+      const fx = x(edge.from)
+      const tx = x(edge.to)
+      if (edge.kind === "pass") {
+        if (fx === tx) {
+          shapes.push({ kind: "line", from: [fx, 0], to: [fx, height], color, width: 1.5 })
+        } else {
+          shapes.push({ kind: "line", from: [fx, 0], to: [fx, height / 2], color, width: 1.5 })
+          shapes.push({ kind: "line", from: [fx, height / 2], to: [tx, height / 2], color, width: 1.5 })
+          shapes.push({ kind: "line", from: [tx, height / 2], to: [tx, height], color, width: 1.5 })
+        }
+      } else if (edge.kind === "in") {
+        shapes.push({ kind: "line", from: [fx, 0], to: [tx, height / 2], color, width: 1.5 })
+      } else {
+        shapes.push({ kind: "line", from: [fx, height / 2], to: [tx, height], color, width: 1.5 })
+      }
+    }
+    shapes.push({ kind: "circle", center: [x(row.col), height / 2], radius: 4, color: laneColor(row.color), fill: laneColor(row.color) })
+    return ui.canvas({ w: width, h: height, viewBox: [width, height], shapes })
+  }
+
+  function refLabel(ref: Ref): string {
+    if (ref.kind === "head") return "HEAD"
+    if (ref.kind === "tag") return `tag:${ref.name}`
+    return ref.name
+  }
+
+  function refVariant(ref: Ref): "neutral" | "accent" | "subtle" | "warning" | "danger" | "success" {
+    if (ref.kind === "head" || ref.kind === "local") return "accent"
+    if (ref.kind === "tag") return "warning"
+    return "neutral"
+  }
+
+  function fileStatusLetter(file: FileChange, section: Section): string {
+    if (section === "conflict") return "U"
+    if (section === "staged") return file.index === "." ? "M" : file.index
+    if (file.untracked) return "?"
+    return file.worktree === "." ? "M" : file.worktree
+  }
+
+  function statusVariant(status: string): "neutral" | "accent" | "subtle" | "warning" | "danger" | "success" {
+    if (status === "A" || status === "?") return "success"
+    if (status === "D") return "danger"
+    if (status === "U") return "warning"
+    if (status === "R" || status === "C") return "accent"
+    return "neutral"
+  }
+
+  function formatDate(seconds: number): string {
+    return new Date(seconds * 1000).toLocaleString()
+  }
+
+  function relativeDate(seconds: number): string {
+    const diff = Date.now() / 1000 - seconds
+    if (diff < 60) return "just now"
+    const minutes = Math.floor(diff / 60)
+    if (minutes < 60) return `${minutes}m ago`
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return `${hours}h ago`
+    const days = Math.floor(hours / 24)
+    if (days < 30) return `${days}d ago`
+    const months = Math.floor(days / 30)
+    if (months < 12) return `${months}mo ago`
+    return `${Math.floor(months / 12)}y ago`
+  }
+
+  function clipDiff(text: string): string {
+    const lines = text.split(/\r?\n/)
+    if (lines.length <= DIFF_PREVIEW_LINES) return text
+    return `${lines.slice(0, DIFF_PREVIEW_LINES).join("\n")}\n… showing ${DIFF_PREVIEW_LINES} of ${lines.length} lines`
+  }
+
+  function messageBox(message: string, extra: UiNode[] = []): UiNode {
+    return ui.col({ w: "full", grow: 1, center: true, gap: 8, px: 16, py: 24 }, [
+      ui.text(message, { size: 12, color: "text-weak", textAlign: "center" }),
+      ...extra,
+    ])
+  }
+
+  /** A diff pane: native diffView for a built document, clipped text otherwise. */
+  function diffPane(key: string, doc: DiffDocument | null | undefined, text: string | undefined): UiNode | null {
+    if (doc) {
+      const lineCount = (text ?? "").split(/\r?\n/).length
+      const height = Math.max(120, Math.min(460, lineCount * 18 + 28))
+      return ui.diffView({ key, w: "full", h: height, diff: doc, mode: "unified" })
+    }
+    if (!text) return null
+    return ui.box(
+      { key: `${key}-text`, w: "full", border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
+      [
+        ui.text(clipDiff(text), {
+          size: 11,
+          color: "text-weak",
+          mono: true,
+          wrap: true,
+          selectable: true,
+        }),
+      ],
+    )
+  }
+
+  // -----------------------------------------------------------------------
+  // Panel builders.
+  // -----------------------------------------------------------------------
+
+  function buildHeader(view: View, state: State): UiNode {
+    const overview = state.overview
+    const chips: UiNode[] = []
+    if (overview) {
+      chips.push(
+        ui.text(overview.name, { size: 13, weight: "semibold", grow: 1, truncate: true }),
+        ui.badge({ key: "branch", text: overview.branch ?? "(detached)", variant: overview.branch ? "accent" : "warning", mono: true }),
+      )
+      if (overview.ahead > 0 || overview.behind > 0) {
+        chips.push(
+          ui.badge({
+            key: "ab",
+            text: `↑${overview.ahead} ↓${overview.behind}`,
+            variant: overview.behind > 0 ? "warning" : "subtle",
+            mono: true,
+          }),
+        )
+      }
+      if (overview.operation) {
+        chips.push(ui.badge({ key: "operation", text: overview.operation, variant: "danger" }))
+      }
+      if (overview.stashes > 0) {
+        chips.push(ui.badge({ key: "stashes", text: `${overview.stashes} stash`, variant: "subtle" }))
+      }
     } else {
-      ping = { tag: "error", text: res.error ?? `RPC ping failed (HTTP ${res.status ?? "?"})` }
+      chips.push(ui.text(state.directory || "No directory", { size: 13, weight: "semibold", grow: 1, truncate: true }))
     }
-    changed.Fire()
+    return ui.col({ w: "full", gap: 6 }, [
+      ui.row({ key: "header", w: "full", px: 12, pt: 10, pb: 6, gap: 8, align: "center" }, [
+        ...chips,
+        ui.button({
+          key: "refresh",
+          text: "Refresh",
+          size: "small",
+          disabled: state.refreshing || state.loading,
+          onPress: view.Handler(() => {
+            void refresh(state)
+          }),
+        }),
+      ]),
+      state.error
+        ? ui.box({ key: "error", w: "full", ml: 12, mb: 4, px: 10, py: 6, radius: ROW_RADIUS, fill: "status-danger-bg" }, [
+            ui.text(state.error, { size: 11, color: "status-danger", wrap: true }),
+          ])
+        : null,
+    ].filter(Boolean) as UiNode[])
   }
 
-  function pingText(): string {
-    switch (ping.tag) {
-      case "idle":
-        return "RPC not tested yet — press the button."
-      case "loading":
-        return "Pinging server…"
-      case "ok":
-        return `Server says: ${ping.text}`
-      case "error":
-        return `Error: ${ping.text}`
-    }
+  function buildTabs(view: View, state: State): UiNode {
+    const fileCount = state.overview?.files?.length ?? 0
+    const stashCount = state.overview?.stashes ?? 0
+    const items = TABS.map((tab) => ({
+      id: tab.id,
+      label: tab.label,
+      badge:
+        tab.id === "changes" && fileCount > 0
+          ? String(fileCount)
+          : tab.id === "stash" && stashCount > 0
+            ? String(stashCount)
+            : undefined,
+    }))
+    return ui.box({ w: "full", px: 8, py: 4, fill: "bg-base" }, [
+      ui.tabs({
+        key: "tabs",
+        w: "full",
+        items,
+        value: state.tab,
+        variant: "underline",
+        size: "small",
+        onChange: view.Handler((event: { value?: unknown }) => {
+          const next = event.value as Tab | undefined
+          if (!next || next === state.tab) return
+          state.tab = next
+          bump(state)
+        }),
+      }),
+    ])
   }
+
+  function buildCommitRow(view: View, state: State, index: number): UiNode {
+    const commit = state.commits[index]
+    if (!commit) return ui.box({})
+    const row = state.graph.rows[index]
+    const expanded = state.expandedHash === commit.hash
+    const isUnpushed = state.unpushed?.unpushed.some((item) => item.hash === commit.hash) ?? false
+
+    const badges: UiNode[] = commit.refs.map((ref) =>
+      ui.badge({ key: `${commit.hash}:${ref.kind}:${ref.name}`, text: refLabel(ref), variant: refVariant(ref), mono: true }),
+    )
+    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning" }))
+
+    const main = ui.row(
+      {
+        key: `commit:${commit.hash}`,
+        w: "full",
+        px: 8,
+        py: 6,
+        gap: 8,
+        align: "center",
+        radius: ROW_RADIUS,
+        fill: expanded ? "surface-selected" : undefined,
+        hover: "surface-hover",
+        onPress: () => {
+          void toggleCommit(state, commit.hash)
+        },
+      },
+      [
+        row ? graphCanvas(row, state.graph.lanes) : ui.box({ w: 20, h: GRAPH_ROW_HEIGHT }),
+        ui.col({ w: "full", grow: 1, gap: 2 }, [
+          ui.row({ key: `commit-line:${commit.hash}`, w: "full", gap: 6, align: "center" }, [
+            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", grow: 1, truncate: true }),
+            ...badges,
+          ]),
+          ui.row({ key: `commit-meta:${commit.hash}`, w: "full", gap: 8 }, [
+            ui.text(commit.hash.slice(0, 7), { size: 10, color: "text-weaker", mono: true }),
+            ui.text(relativeDate(commit.date), { size: 10, color: "text-weaker" }),
+            ui.text(commit.author, { size: 10, color: "text-weaker", truncate: true }),
+          ]),
+        ]),
+      ],
+    )
+
+    if (!expanded) return main
+
+    // Expanded: commit details + the per-commit patch.
+    const details = state.details
+    const children: UiNode[] = [main]
+    const block: UiNode[] = []
+    if (state.detailsLoading) {
+      block.push(ui.text("Loading commit…", { size: 11, color: "text-weak" }))
+    } else if (state.detailsError) {
+      block.push(ui.text(state.detailsError, { size: 11, color: "status-danger", wrap: true }))
+    } else if (details) {
+      block.push(
+        ui.text(`${details.author} <${details.email}> · ${formatDate(details.date)}`, { size: 11, color: "text-weak" }),
+      )
+      if (details.body) block.push(ui.text(details.body, { size: 11, color: "text-weak", wrap: true, selectable: true }))
+      if (details.files.length > 0) {
+        block.push(
+          ui.col({ key: `files:${commit.hash}`, w: "full", gap: 2, mt: 4 }, details.files.map((file) =>
+            ui.row({ key: `${commit.hash}:${file.path}`, w: "full", gap: 6, align: "center" }, [
+              ui.badge({ key: `${commit.hash}:${file.path}:status`, text: file.status, variant: statusVariant(file.status), mono: true }),
+              ui.text(file.path, { size: 11, color: "text-weak", truncate: true }),
+            ]),
+          )),
+        )
+      }
+    }
+    const diff = diffPane(`commit-diff:${commit.hash}`, state.commitDiffDoc, state.commitDiffText)
+    if (diff) block.push(ui.box({ key: `diff-wrap:${commit.hash}`, w: "full", mt: 6 }, [diff]))
+    if (block.length > 0) {
+      children.push(ui.col({ key: `details:${commit.hash}`, w: "full", px: 10, pb: 8, gap: 6 }, block))
+    }
+    return ui.col({ key: `commit-block:${commit.hash}`, w: "full", gap: 0 }, children)
+  }
+
+  function buildHistory(view: View, state: State): UiNode {
+    const unpushed = state.unpushed
+    const nodes: UiNode[] = [
+      ui.row({ key: "history-toolbar", w: "full", px: 10, pt: 8, pb: 6, gap: 8, align: "center" }, [
+        ui.segmented({
+          key: "scope",
+          items: SCOPES.map((scope) => ({ id: scope.id, label: scope.label })),
+          value: state.scope,
+          showLabels: true,
+          onChange: view.Handler((event: { value?: unknown }) => {
+            const next = event.value as LogScope | undefined
+            if (!next || next === state.scope || state.refreshing) return
+            state.scope = next
+            void reloadCommits(state)
+          }),
+        }),
+        unpushed
+          ? ui.text(
+              unpushed.ahead > 0
+                ? `${unpushed.ahead} ahead of ${unpushed.base ?? "the base"}`
+                : `up to date with ${unpushed.base ?? "the base"}`,
+              { size: 11, color: unpushed.ahead > 0 ? "status-warning" : "text-weaker", grow: 1, truncate: true },
+            )
+          : null,
+      ].filter(Boolean) as UiNode[]),
+    ]
+    if (state.overview === null) {
+      nodes.push(messageBox("Not a git repository. Open a session in a git repository to see its history."))
+      return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+    }
+    if (state.loading && state.commits.length === 0) {
+      nodes.push(messageBox("Loading history…"))
+      return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+    }
+    if (state.commits.length === 0) {
+      nodes.push(messageBox(state.overview?.head ? "No commits in this scope." : "No commits yet."))
+      return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+    }
+    nodes.push(
+      ui.virtualList({
+        key: "commits",
+        w: "full",
+        grow: 1,
+        count: state.commits.length,
+        estimatedRowHeight: COMMIT_ROW_HEIGHT,
+        version: `${state.version}:${state.commits.length}:${state.scope}`,
+        rowKey: (index: number) => state.commits[index]?.hash ?? String(index),
+        renderRow: (index: number) => buildCommitRow(view, state, index),
+      }),
+    )
+    return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+  }
+
+  function buildFileRow(view: View, state: State, index: number): UiNode {
+    const entries = fileEntries(state.overview)
+    const entry = entries[index]
+    if (!entry) return ui.box({})
+    const selected = state.selectedFile === entry.key
+    const letter = fileStatusLetter(entry.file, entry.section)
+    return ui.row(
+      {
+        key: `file:${entry.key}`,
+        w: "full",
+        px: 10,
+        py: 5,
+        gap: 8,
+        align: "center",
+        radius: ROW_RADIUS,
+        fill: selected ? "surface-selected" : undefined,
+        hover: "surface-hover",
+        onPress: () => {
+          void loadFileDiff(state, entry)
+        },
+      },
+      [
+        ui.badge({ key: `file-status:${entry.key}`, text: letter, variant: statusVariant(letter), mono: true }),
+        ui.text(entry.file.path, { size: 12, grow: 1, truncate: true }),
+        entry.file.origPath
+          ? ui.text(`from ${entry.file.origPath}`, { size: 10, color: "text-weaker", truncate: true })
+          : null,
+      ].filter(Boolean) as UiNode[],
+    )
+  }
+
+  function buildChanges(view: View, state: State): UiNode {
+    const nodes: UiNode[] = []
+    if (state.overview === null) {
+      nodes.push(messageBox("Not a git repository."))
+      return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+    }
+    const overview = state.overview
+    if (overview) {
+      const facts: UiNode[] = []
+      if (overview.upstream) facts.push(ui.text(`tracks ${overview.upstream}`, { size: 11, color: "text-weak" }))
+      if (overview.defaultBranch) facts.push(ui.text(`default: ${overview.defaultBranch}`, { size: 11, color: "text-weaker" }))
+      nodes.push(
+        ui.row({ key: "changes-meta", w: "full", px: 12, pb: 6, gap: 10 }, facts.length > 0 ? facts : [ui.text("clean checkout", { size: 11, color: "text-weaker" })]),
+      )
+    }
+    const entries = fileEntries(overview)
+    if (entries.length === 0) {
+      nodes.push(messageBox(state.loading ? "Loading changes…" : "Working tree clean — nothing to show."))
+    } else {
+      nodes.push(
+        ui.virtualList({
+          key: "files",
+          w: "full",
+          grow: 1,
+          count: entries.length,
+          estimatedRowHeight: FILE_ROW_HEIGHT,
+          version: `${state.version}:${entries.length}`,
+          rowKey: (index: number) => entries[index]?.key ?? String(index),
+          renderRow: (index: number) => buildFileRow(view, state, index),
+        }),
+      )
+    }
+    // Diff pane for the selected file.
+    const pane: UiNode[] = []
+    if (state.fileDiffLoading) pane.push(ui.text("Loading diff…", { size: 11, color: "text-weak" }))
+    if (state.fileDiffError) pane.push(ui.text(state.fileDiffError, { size: 11, color: "status-danger", wrap: true }))
+    const diff = diffPane("file-diff", state.fileDiffDoc, state.fileDiffText)
+    if (diff) pane.push(diff)
+    if (pane.length > 0) {
+      nodes.push(
+        ui.box(
+          { key: "file-diff-wrap", w: "full", ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
+          [ui.col({ w: "full", px: 10, py: 8, gap: 6 }, pane)],
+        ),
+      )
+    }
+    return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+  }
+
+  function buildBranchRow(view: View, state: State, index: number): UiNode {
+    const branch = state.branches[index]
+    if (!branch) return ui.box({})
+    const badges: UiNode[] = []
+    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: "current", variant: "accent" }))
+    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: "gone", variant: "warning" }))
+    if (branch.ahead > 0 || branch.behind > 0) {
+      badges.push(
+        ui.badge({
+          key: `branch:${branch.name}:ab`,
+          text: `↑${branch.ahead} ↓${branch.behind}`,
+          variant: branch.behind > 0 ? "warning" : "subtle",
+          mono: true,
+        }),
+      )
+    }
+    return ui.row(
+      {
+        key: `branch-row:${branch.name}`,
+        w: "full",
+        px: 10,
+        py: 6,
+        gap: 8,
+        align: "center",
+        radius: ROW_RADIUS,
+        hover: "surface-hover",
+      },
+      [
+        ui.col({ w: "full", grow: 1, gap: 2 }, [
+          ui.row({ key: `branch-line:${branch.name}`, w: "full", gap: 6, align: "center" }, [
+            ui.text(branch.name, { size: 12, weight: branch.current ? "semibold" : "medium", mono: true, truncate: true }),
+            ...badges,
+            branch.remote
+              ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral" })
+              : null,
+          ].filter(Boolean) as UiNode[],
+          ui.row({ key: `branch-meta:${branch.name}`, w: "full", gap: 8 }, [
+            ui.text(branch.sha, { size: 10, color: "text-weaker", mono: true }),
+            ui.text(relativeDate(branch.date), { size: 10, color: "text-weaker" }),
+            ui.text(branch.upstream ? `→ ${branch.upstream}` : "no upstream", { size: 10, color: "text-weaker", truncate: true }),
+          ]),
+        ]),
+      ],
+    )
+  }
+
+  function buildBranches(view: View, state: State): UiNode {
+    const nodes: UiNode[] = []
+    if (state.overview === null) {
+      nodes.push(messageBox("Not a git repository."))
+      return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+    }
+    if (state.branches.length === 0) {
+      nodes.push(messageBox("No branches found."))
+    } else {
+      nodes.push(
+        ui.virtualList({
+          key: "branches",
+          w: "full",
+          grow: 1,
+          count: state.branches.length,
+          estimatedRowHeight: BRANCH_ROW_HEIGHT,
+          version: `${state.version}:${state.branches.length}`,
+          rowKey: (index: number) => state.branches[index]?.name ?? String(index),
+          renderRow: (index: number) => buildBranchRow(view, state, index),
+        }),
+      )
+    }
+    if (state.tags.length > 0) {
+      nodes.push(
+        ui.col(
+          { key: "tags", w: "full", gap: 2, px: 12, py: 8 },
+          [
+            ui.text(`Tags (${state.tags.length})`, { size: 11, weight: "semibold", color: "text-weak" }),
+            ...state.tags.map((tag) =>
+              ui.row({ key: `tag:${tag.name}`, w: "full", gap: 8, align: "center" }, [
+                ui.badge({ key: `tag:${tag.name}:badge`, text: tag.name, variant: "warning", mono: true }),
+                ui.text(tag.target.slice(0, 7), { size: 10, color: "text-weaker", mono: true }),
+                ui.text(tag.date, { size: 10, color: "text-weaker" }),
+                ui.text(tag.subject, { size: 10, color: "text-weaker", grow: 1, truncate: true }),
+              ]),
+            ),
+          ],
+        ),
+      )
+    }
+    return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+  }
+
+  function buildStash(view: View, state: State): UiNode {
+    const nodes: UiNode[] = []
+    if (state.overview === null) {
+      nodes.push(messageBox("Not a git repository."))
+      return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+    }
+    if (state.stashes.length === 0) {
+      nodes.push(messageBox("No stashes. Stash management is out of scope — this tab is view-only."))
+    } else {
+      nodes.push(
+        ui.col(
+          { key: "stash-list", w: "full", gap: 4, px: 10, py: 8 },
+          state.stashes.map((stash) => {
+            const selected = state.selectedStash === stash.selector
+            const row = ui.row(
+              {
+                key: `stash:${stash.selector}`,
+                w: "full",
+                px: 8,
+                py: 6,
+                gap: 8,
+                align: "center",
+                radius: ROW_RADIUS,
+                fill: selected ? "surface-selected" : undefined,
+                hover: "surface-hover",
+                onPress: () => {
+                  void loadStashPreview(state, stash.selector)
+                },
+              },
+              [
+                ui.badge({ key: `stash:${stash.selector}:badge`, text: stash.selector, variant: "subtle", mono: true }),
+                ui.text(stash.message, { size: 12, grow: 1, truncate: true }),
+                ui.text(stash.date, { size: 10, color: "text-weaker" }),
+              ],
+            )
+            return row
+          }),
+        ),
+      )
+    }
+    const pane: UiNode[] = []
+    if (state.stashPreviewLoading) pane.push(ui.text("Loading stash…", { size: 11, color: "text-weak" }))
+    if (state.stashPreviewError) pane.push(ui.text(state.stashPreviewError, { size: 11, color: "status-danger", wrap: true }))
+    const preview = state.stashPreview
+    if (preview) {
+      if (preview.stat) pane.push(ui.text(preview.stat, { size: 11, color: "text-weak", mono: true, wrap: true }))
+      const diff = diffPane("stash-diff", null, preview.patch)
+      if (diff) pane.push(diff)
+    }
+    if (pane.length > 0) {
+      nodes.push(
+        ui.box(
+          { key: "stash-preview-wrap", w: "full", ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
+          [ui.col({ w: "full", px: 10, py: 8, gap: 6 }, pane)],
+        ),
+      )
+    }
+    return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+  }
+
+  function buildPanel(view: View, state: State): UiNode {
+    const body =
+      state.tab === "history"
+        ? buildHistory(view, state)
+        : state.tab === "changes"
+          ? buildChanges(view, state)
+          : state.tab === "branches"
+            ? buildBranches(view, state)
+            : buildStash(view, state)
+    return ui.col({ w: "full", grow: 1, gap: 0 }, [
+      buildHeader(view, state),
+      buildTabs(view, state),
+      body,
+    ])
+  }
+
+  // -----------------------------------------------------------------------
+  // Registration.
+  // -----------------------------------------------------------------------
 
   ctx.AddCommand({
     id: "toggle",
@@ -58,25 +1035,23 @@ export default plugin.defineWindow((ctx) => {
   ctx.AddPanel({
     id: "main",
     title: "Git Panel",
-    render: (view, _props) =>
-      view.Memo("panel", `${changed.Version()}`, () =>
-        ui.col({ w: "full", pad: 16, gap: 12 }, [
-          ui.text("Git Panel spike", { size: 16, weight: "semibold" }),
-          ui.text("Phase 1 validated the Psychoscript GUI format. This button now validates the RPC data path.", {
-            color: "text-weak",
-          }),
-          ui.button({
-            text: "Ping server",
-            size: "small",
-            onPress: view.Handler(() => {
-              void runPing()
-            }),
-          }),
-          ui.text(pingText(), {
-            color:
-              ping.tag === "error" ? "status-danger" : ping.tag === "ok" ? "status-success" : "text-weak",
-          }),
-        ]),
-      ),
+    description: "Local, read-only git overview: history, changes, branches, stash.",
+    wide: true,
+    onFocus: (props: PanelProps) => {
+      const state = stateFor(props)
+      if (!state.started) {
+        ensureStarted(state)
+        return
+      }
+      // Cheap re-check when the panel is focused again after a while.
+      if (!state.refreshing && Date.now() - state.loadedAt > REFRESH_AFTER_MS) {
+        void refresh(state)
+      }
+    },
+    render: (view: View, props: PanelProps) => {
+      const state = stateFor(props)
+      ensureStarted(state)
+      return view.Memo("git-panel", `${state.version}`, () => buildPanel(view, state))
+    },
   })
 })
