@@ -69,5 +69,5 @@
   "help.limits.title": "දන්නා සීමා",
   "help.limits.body": "පේළි 1500කට වඩා patch මුලික diff දසුන වෙනුවට කැපූ පෙළ ලෙස පෙන්වයි.",
   "help.about.title": "පිළිබඳ",
-  "help.about.body": "Git Panel — MIT බලපත්‍රය. මූලාශ්‍රය: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT බලපත්‍රය. මූලාශ්‍රය: github.com/crypticjunk/opencode-git-panel. එය 64 භාෂාවලින් ලබා ගත හැක."
 }

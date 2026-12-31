@@ -69,5 +69,5 @@
   "help.limits.title": "Познати ограничувања",
   "help.limits.body": "Patch-ови над 1500 линии се прикажуваат како исечен текст наместо изворниот diff приказ.",
   "help.about.title": "За",
-  "help.about.body": "Git Panel — MIT лиценца. Извор: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT лиценца. Извор: github.com/crypticjunk/opencode-git-panel. Корисничкиот интерфејс е достапен на 64 јазици."
 }

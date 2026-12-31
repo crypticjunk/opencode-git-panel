@@ -69,5 +69,5 @@
   "help.limits.title": "Bekannte Einschränkungen",
   "help.limits.body": "Patches über 1500 Zeilen werden als abgeschnittener Text statt als native Diff-Ansicht gerendert.",
   "help.about.title": "Über",
-  "help.about.body": "Git Panel — MIT-Lizenz. Quelle: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT-Lizenz. Quelle: github.com/crypticjunk/opencode-git-panel. Die Oberfläche ist in 64 Sprachen verfügbar."
 }

@@ -71,5 +71,5 @@
   "help.limits.title": "Poznata ograničenja",
   "help.limits.body": "Patchevi duži od 1500 redova prikazuju se kao skraćeni tekst umjesto native diff prikaza.",
   "help.about.title": "O programu",
-  "help.about.body": "Git Panel — MIT licenca. Izvor: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT licenca. Izvor: github.com/crypticjunk/opencode-git-panel. Interfejs je dostupan na 64 jezika."
 }

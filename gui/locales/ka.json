@@ -69,5 +69,5 @@
   "help.limits.title": "ცნობილი შეზღუდვები",
   "help.limits.body": "1500 ხაზზე მეტი patch-ები როგორც მოჭრილი ტექსტი ჩანს ნაცვლად მშობლიური diff ხედისა.",
   "help.about.title": "პროგრამის შესახებ",
-  "help.about.body": "Git Panel — MIT ლიცენზია. წყარო: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT ლიცენზია. წყარო: github.com/crypticjunk/opencode-git-panel. ინტერფეისი 64 ენაზეა ხელმისაწვდომი."
 }

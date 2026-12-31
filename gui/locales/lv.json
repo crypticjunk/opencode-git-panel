@@ -69,5 +69,5 @@
   "help.limits.title": "Zināmie ierobežojumi",
   "help.limits.body": "Patches, kas pārsniedz 1500 rindas, tiek rādīti kā aizgriezts teksts, nevis iebūvētais diff skats.",
   "help.about.title": "Par programmu",
-  "help.about.body": "Git Panel — MIT licence. Avots: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT licence. Avots: github.com/crypticjunk/opencode-git-panel. Saskarne ir pieejama 64 valodās."
 }

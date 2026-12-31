@@ -69,5 +69,5 @@
   "help.limits.title": "מגבלות ידועות",
   "help.limits.body": "patches מעל 1500 שורות מוצגים כטקסט חתוך במקום תצוגת diff מקורית.",
   "help.about.title": "אודות",
-  "help.about.body": "Git Panel — רישיון MIT. מקור: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — רישיון MIT. מקור: github.com/crypticjunk/opencode-git-panel. הממשק זמין ב-64 שפות."
 }

@@ -69,5 +69,5 @@
   "help.limits.title": "ข้อจำกัดที่ทราบ",
   "help.limits.body": "patch ที่เกิน 1500 บรรทัดจะแสดงเป็นข้อความที่ตัดทอนแทนการแสดง diff ต้นฉบับ",
   "help.about.title": "เกี่ยวกับ",
-  "help.about.body": "Git Panel — ใบอนุญาต MIT แหล่งข้อมูล: github.com/crypticjunk/opencode-git-panel"
+  "help.about.body": "Git Panel — ใบอนุญาต MIT แหล่งข้อมูล: github.com/crypticjunk/opencode-git-panel. ส่วนติดต่อผู้ใช้มีให้ใช้ใน 64 ภาษา"
 }

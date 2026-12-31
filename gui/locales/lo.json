@@ -69,5 +69,5 @@
   "help.limits.title": "Known limitations",
   "help.limits.body": "Patches over 1500 lines render as clipped text instead of the native diff view.",
   "help.about.title": "About",
-  "help.about.body": "Git Panel — MIT license. Source: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT license. Source: github.com/crypticjunk/opencode-git-panel. The interface is available in 64 languages."
 }

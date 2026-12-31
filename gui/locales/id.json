@@ -69,5 +69,5 @@
   "help.limits.title": "Batasan yang diketahui",
   "help.limits.body": "Patch lebih dari 1500 baris ditampilkan sebagai teks terpotong alih-alih tampilan diff native.",
   "help.about.title": "Tentang",
-  "help.about.body": "Git Panel — lisensi MIT. Sumber: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — lisensi MIT. Sumber: github.com/crypticjunk/opencode-git-panel. Antarmuka tersedia dalam 64 bahasa."
 }

@@ -69,5 +69,5 @@
   "help.limits.title": "Kjente begrensninger",
   "help.limits.body": "Patches over 1500 linjer vises som avklippet tekst i stedet for den native diff-visningen.",
   "help.about.title": "Om",
-  "help.about.body": "Git Panel — MIT-lisens. Kilde: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT-lisens. Kilde: github.com/crypticjunk/opencode-git-panel. Grensesnittet er tilgjengelig på 64 språk."
 }

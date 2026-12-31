@@ -69,5 +69,5 @@
   "help.limits.title": "Kjende grenser",
   "help.limits.body": "Patches over 1500 linjer vert viste som avklippt tekst i staden for den native diff-visinga.",
   "help.about.title": "Om",
-  "help.about.body": "Git Panel — MIT-lisens. Kjelde: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT-lisens. Kjelde: github.com/crypticjunk/opencode-git-panel. Ta er atgongilig á 64 málum."
 }

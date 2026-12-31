@@ -69,5 +69,5 @@
   "help.limits.title": "محدودیت‌های شناخته‌شده",
   "help.limits.body": "patch‌های بیش از ۱۵۰۰ خط به جای نمای diff بومی به عنوان متن بریده‌شده نمایش داده می‌شوند.",
   "help.about.title": "درباره",
-  "help.about.body": "Git Panel — مجوز MIT. منبع: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — مجوز MIT. منبع: github.com/crypticjunk/opencode-git-panel. رابط کاربری در 64 زبان در دسترس است."
 }

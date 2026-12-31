@@ -69,5 +69,5 @@
   "help.limits.title": "ਜਾਣੀਆਂ ਸੀਮਾਵਾਂ",
   "help.limits.body": "1500 ਪੰਕਤਿਆਂ ਤੋਂ ਵੱਧ ਪੈਚ ਮੂਲ diff ਦਿੱਖ ਦੀ ਬਜਾਏ ਕਟੇ ਹੋਏ ਪਾਠ ਵਜੋਂ ਪ੍ਰਦਰਸ਼ਿਤ ਹੁੰਦੇ ਹਨ.",
   "help.about.title": "ਬਾਰੇ",
-  "help.about.body": "Git Panel — MIT ਲਾਇਸੈਂਸ. ਸਰੋਤ: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT ਲਾਇਸੈਂਸ. ਸਰੋਤ: github.com/crypticjunk/opencode-git-panel. ਇੰਟਰਫੇਸ 64 ਭਾਸ਼ਾਵਾਂ ਵਿੱਚ ਉਪਲਬਧ ਹੈ।"
 }

@@ -69,5 +69,5 @@
   "help.limits.title": "Limitacions conegudes",
   "help.limits.body": "Els pegats de més de 1500 línies es mostren com a text retallat en lloc de la vista de diff nativa.",
   "help.about.title": "Quant a",
-  "help.about.body": "Git Panel — llicència MIT. Codi font: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — llicència MIT. Codi font: github.com/crypticjunk/opencode-git-panel. La interfície està disponible en 64 idiomes."
 }

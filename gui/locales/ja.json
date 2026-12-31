@@ -69,5 +69,5 @@
   "help.limits.title": "既知の制限",
   "help.limits.body": "1500行を超えるパッチは、ネイティブなDiffビューの代わりに切り詰められたテキストとして表示されます。",
   "help.about.title": "情報",
-  "help.about.body": "Git Panel — MITライセンス。ソース：github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MITライセンス。ソース：github.com/crypticjunk/opencode-git-panel。インターフェースは64言語で利用できます。"
 }

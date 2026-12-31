@@ -69,5 +69,5 @@
   "help.limits.title": "已知限制",
   "help.limits.body": "超过 1500 行的补丁将显示为截断的文本，而非原生差异视图。",
   "help.about.title": "关于",
-  "help.about.body": "Git Panel — MIT 许可证。来源：github.com/crypticjunk/opencode-git-panel。"
+  "help.about.body": "Git Panel — MIT 许可证。来源：github.com/crypticjunk/opencode-git-panel。界面提供 64 种语言。"
 }

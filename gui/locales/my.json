@@ -69,5 +69,5 @@
   "help.limits.title": "သိထားသောကန့်သတ်ချက်များ",
   "help.limits.body": "1500 ကြောင်းထက်ပိုသော patch များကို မူရင်း diff မြင်ကွင်းအစရာအနေဖြင့် အပိုင်းဖြတ်ထားသောစာသားအဖြစ်ပြသည်။",
   "help.about.title": "အကြောင်း",
-  "help.about.body": "Git Panel — MIT လိုင်စင်။ ရင်းမြစ်: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT လိုင်စင်။ ရင်းမြစ်: github.com/crypticjunk/opencode-git-panel. အင်တာဖေးစ်ကို ဘာသာစကား 64 မျိုးတွင် အသုံးပြုနိုင်သည်။"
 }

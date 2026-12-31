@@ -69,5 +69,5 @@
   "help.limits.title": "Limitaciones conocidas",
   "help.limits.body": "Los parches de más de 1500 líneas se muestran como texto recortado en lugar de la vista de diff nativa.",
   "help.about.title": "Acerca de",
-  "help.about.body": "Git Panel — licencia MIT. Código fuente: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — licencia MIT. Código fuente: github.com/crypticjunk/opencode-git-panel. La interfaz está disponible en 64 idiomas."
 }

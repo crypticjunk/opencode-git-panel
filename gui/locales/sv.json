@@ -69,5 +69,5 @@
   "help.limits.title": "Kända begränsningar",
   "help.limits.body": "Patches över 1500 rader renderas som avklippt text istället för den native diff-vyn.",
   "help.about.title": "Om",
-  "help.about.body": "Git Panel — MIT-licens. Källa: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT-licens. Källa: github.com/crypticjunk/opencode-git-panel. Gränssnittet är tillgängligt på 64 språk."
 }

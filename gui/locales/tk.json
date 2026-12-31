@@ -69,5 +69,5 @@
   "help.limits.title": "Belli çäklendirmeler",
   "help.limits.body": "1500 setirden uzak patch-ler tebigy diff görnüşiniň ýerine kesilen tekst hökmünde görkezilýär.",
   "help.about.title": "Programma hakda",
-  "help.about.body": "Git Panel — MIT ygtyýarnamasy. Çeşme: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT ygtyýarnamasy. Çeşme: github.com/crypticjunk/opencode-git-panel. Interfeýs 64 dilde elýeterli."
 }

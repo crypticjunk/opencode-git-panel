@@ -69,5 +69,5 @@
   "help.limits.title": "Հայտնի սահմանափակումներ",
   "help.limits.body": "1500 տողից ավելի patch-ները ցուցադրվում են որպես կտրված տեքստ՝ փոխարեն բնիկ diff տեսքը.",
   "help.about.title": "Ծրագրի մասին",
-  "help.about.body": "Git Panel — MIT լիցենզիա. Աղբյուր. github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT լիցենզիա. Աղբյուր. github.com/crypticjunk/opencode-git-panel. Ինտերֆեյսը հասանելի է 64 լեզվով։"
 }

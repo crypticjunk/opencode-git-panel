@@ -69,5 +69,5 @@
   "help.limits.title": "Tunnetut rajoitukset",
   "help.limits.body": "Yli 1500 rivin patchit näytetään leikattuna tekstinä alkuperäisen diff-näkymän sijaan.",
   "help.about.title": "Tietoja",
-  "help.about.body": "Git Panel — MIT-lisenssi. Lähde: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT-lisenssi. Lähde: github.com/crypticjunk/opencode-git-panel. Käyttöliittymä on saatavilla 64 kielellä."
 }

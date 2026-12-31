@@ -69,5 +69,5 @@
   "help.limits.title": "ज्ञात सीमाहरू",
   "help.limits.body": "1500 भन्दा बढी पंक्तिका patch हरू मूल diff दृश्यको सट्टा काटिएको पाठको रूपमा देखाइन्छन्.",
   "help.about.title": "बारेमा",
-  "help.about.body": "Git Panel — MIT लाइसेन्स। स्रोत: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT लाइसेन्स। स्रोत: github.com/crypticjunk/opencode-git-panel. इन्टरफेस 64 भाषामा उपलब्ध छ।"
 }

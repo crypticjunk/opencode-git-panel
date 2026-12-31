@@ -69,5 +69,5 @@
   "help.limits.title": "Limitazioni note",
   "help.limits.body": "Le patch oltre 1500 righe vengono mostrate come testo tagliato invece della vista diff nativa.",
   "help.about.title": "Informazioni",
-  "help.about.body": "Git Panel — licenza MIT. Codice: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — licenza MIT. Codice: github.com/crypticjunk/opencode-git-panel. L'interfaccia è disponibile in 64 lingue."
 }

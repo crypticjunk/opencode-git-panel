@@ -69,5 +69,5 @@
   "help.limits.title": "Γνωστοί περιορισμοί",
   "help.limits.body": "Τα patches άνω των 1500 γραμμών εμφανίζονται ως περικομμένο κείμενο αντί για την εγγενή προβολή diff.",
   "help.about.title": "Σχετικά",
-  "help.about.body": "Git Panel — άδεια MIT. Πηγή: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — άδεια MIT. Πηγή: github.com/crypticjunk/opencode-git-panel. Η διεπαφή είναι διαθέσιμη σε 64 γλώσσες."
 }

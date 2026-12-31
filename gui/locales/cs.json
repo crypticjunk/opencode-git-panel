@@ -71,5 +71,5 @@
   "help.limits.title": "Známá omezení",
   "help.limits.body": "Patche přesahující 1500 řádků se vykreslují jako zastřižený text místo nativního zobrazení diff.",
   "help.about.title": "Informace",
-  "help.about.body": "Git Panel — licence MIT. Zdroj: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — licence MIT. Zdroj: github.com/crypticjunk/opencode-git-panel. Rozhraní je k dispozici ve 64 jazycích."
 }

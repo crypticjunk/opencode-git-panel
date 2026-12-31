@@ -71,5 +71,5 @@
   "help.limits.title": "Известные ограничения",
   "help.limits.body": "Патчи длиннее 1500 строк отображаются как обрезанный текст вместо нативного представления diff.",
   "help.about.title": "О программе",
-  "help.about.body": "Git Panel — лицензия MIT. Исходный код: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — лицензия MIT. Исходный код: github.com/crypticjunk/opencode-git-panel. Интерфейс доступен на 64 языках."
 }

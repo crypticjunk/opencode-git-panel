@@ -73,5 +73,5 @@
   "help.limits.title": "قيود معروفة",
   "help.limits.body": "تُعرض الـ patches التي تتجاوز 1500 سطر كنص مقتطع بدلاً من عرض الفرق الأصلي.",
   "help.about.title": "حول",
-  "help.about.body": "Git Panel — رخصة MIT. المصدر: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — رخصة MIT. المصدر: github.com/crypticjunk/opencode-git-panel. الواجهة متاحة بـ64 لغة."
 }

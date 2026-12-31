@@ -71,5 +71,5 @@
   "help.limits.title": "Відомі обмеження",
   "help.limits.body": "Патчи довжиною понад 1500 рядків відображаються як обрізаний текст замість нативного подання diff.",
   "help.about.title": "Про програму",
-  "help.about.body": "Git Panel — ліцензія MIT. Джерело: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — ліцензія MIT. Джерело: github.com/crypticjunk/opencode-git-panel. Інтерфейс доступний 64 мовами."
 }

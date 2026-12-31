@@ -69,5 +69,5 @@
   "help.limits.title": "Maʼlum cheklovlar",
   "help.limits.body": "1500 satrdan ortiq patchlar tabiiy diff koʻrinishi oʻrniga kesilgan matn sifatida koʻrsatiladi.",
   "help.about.title": "Dastur haqida",
-  "help.about.body": "Git Panel — MIT litsenziyasi. Manba: github.com/crypticjunk/opencode-git-panel."
+  "help.about.body": "Git Panel — MIT litsenziyasi. Manba: github.com/crypticjunk/opencode-git-panel. Interfeys 64 tilida mavjud."
 }

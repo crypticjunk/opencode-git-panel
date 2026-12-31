@@ -69,5 +69,5 @@
   "help.limits.title": "已知限制",
   "help.limits.body": "超過 1500 行的補丁將顯示為截斷的文字，而非原生差異檢視。",
   "help.about.title": "關於",
-  "help.about.body": "Git Panel — MIT 授權。來源：github.com/crypticjunk/opencode-git-panel。"
+  "help.about.body": "Git Panel — MIT 授權。來源：github.com/crypticjunk/opencode-git-panel。介面提供 64 種語言。"
 }
