@@ -33,8 +33,8 @@ export default Plugin.define({
       overview: async (input: unknown, context: RpcCallContext) =>
         guard(context, () => backend.overview((input as { cwd: string }).cwd, context.signal)),
       log: async (input: unknown, context: RpcCallContext) => {
-        const { cwd, scope, limit } = input as { cwd: string; scope: "current" | "local" | "all"; limit: number }
-        return guard(context, () => backend.log(cwd, scope, limit, context.signal))
+        const { cwd, scope, limit, branch } = input as { cwd: string; scope: "current" | "local" | "all"; limit: number; branch?: string }
+        return guard(context, () => backend.log(cwd, scope, limit, branch, context.signal))
       },
       branches: async (input: unknown, context: RpcCallContext) =>
         guard(context, () => backend.branches((input as { cwd: string }).cwd, context.signal)),

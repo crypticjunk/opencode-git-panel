@@ -141,6 +141,8 @@ interface State {
   commitDiffText?: string
   commitDiffDoc?: unknown
   branches: Branch[]
+  /** Fully-qualified ref selected in the Branches tab; filters the History graph. */
+  selectedBranch?: string
   tags: Tag[]
   stashes: Stash[]
   selectedFile?: string
@@ -288,7 +290,7 @@ export default plugin.defineWindow((ctx) => {
       } else {
         state.cwd = overview.root
         const [commits, branches, tags, stashes, unpushed] = await Promise.all([
-          call<Commit[]>(state, "log", { cwd: overview.root, scope: state.scope, limit: COMMIT_LIMIT }),
+          call<Commit[]>(state, "log", { cwd: overview.root, scope: state.scope, limit: COMMIT_LIMIT, branch: state.selectedBranch }),
           call<Branch[]>(state, "branches", { cwd: overview.root }),
           call<Tag[]>(state, "tags", { cwd: overview.root }),
           call<Stash[]>(state, "stashList", { cwd: overview.root }),
@@ -330,6 +332,7 @@ export default plugin.defineWindow((ctx) => {
         cwd: cwdOf(state),
         scope: state.scope,
         limit: COMMIT_LIMIT,
+        branch: state.selectedBranch,
       })
       state.commits = commits
       rebuildGraph(state)
@@ -347,6 +350,15 @@ export default plugin.defineWindow((ctx) => {
       state.refreshing = false
       bump(state)
     }
+  }
+
+  /** Branches-tab click: select or deselect a branch. The selection filters
+   *  the History graph (the log RPC gets the branch ref) and shows the details
+   *  pane; the commit list reloads right away so History is ready when opened. */
+  function toggleBranchFilter(state: State, ref: string) {
+    state.selectedBranch = state.selectedBranch === ref ? undefined : ref
+    bump(state)
+    void reloadCommits(state)
   }
 
   // -----------------------------------------------------------------------
@@ -569,6 +581,11 @@ export default plugin.defineWindow((ctx) => {
     if (status === "U") return "warning"
     if (status === "R" || status === "C") return "accent"
     return "neutral"
+  }
+
+  /** The fully-qualified ref the log RPC expects for a Branches-tab entry. */
+  function branchRefOf(branch: Branch) {
+    return branch.remote ? `refs/remotes/${branch.name}` : `refs/heads/${branch.name}`
   }
 
   function formatDate(seconds: number): string {
@@ -827,20 +844,40 @@ export default plugin.defineWindow((ctx) => {
 
   function buildHistory(view, state): UiNode {
     const unpushed = state.unpushed
+    const filterRef = state.selectedBranch
     const nodes: UiNode[] = [
       ui.row({ key: "history-toolbar", w: "full", px: 10, pt: 8, pb: 6, gap: 8, align: "center" }, [
-        ui.segmented({
-          key: "scope",
-          items: SCOPES.map((scope) => ({ id: scope.id, label: scope.label })),
-          value: state.scope,
-          showLabels: true,
-          onChange: view.Handler((event) => {
-            const next = event.value as LogScope | undefined
-            if (!next || next === state.scope || state.refreshing) return
-            state.scope = next
-            void reloadCommits(state)
-          }),
-        }),
+        filterRef
+          ? ui.row({ key: "branch-filter", gap: 8, align: "center" }, [
+              ui.badge({
+                key: "branch-filter-badge",
+                text: `Branch: ${filterRef.replace(/^refs\/(heads|remotes)\//, "")}`,
+                variant: "accent",
+                mono: true,
+                help: `History is limited to commits reachable from ${filterRef}`,
+                helpSide: "top",
+              }),
+              ui.button({
+                key: "branch-filter-clear",
+                text: "Clear",
+                size: "small",
+                onPress: view.Handler(() => {
+                  toggleBranchFilter(state, filterRef)
+                }),
+              }),
+            ])
+          : ui.segmented({
+              key: "scope",
+              items: SCOPES.map((scope) => ({ id: scope.id, label: scope.label })),
+              value: state.scope,
+              showLabels: true,
+              onChange: view.Handler((event) => {
+                const next = event.value as LogScope | undefined
+                if (!next || next === state.scope || state.refreshing) return
+                state.scope = next
+                void reloadCommits(state)
+              }),
+            }),
         unpushed
           ? ui.text(
               unpushed.ahead > 0
@@ -860,7 +897,15 @@ export default plugin.defineWindow((ctx) => {
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     if (state.commits.length === 0) {
-      nodes.push(messageBox(state.overview?.head ? "No commits in this scope." : "No commits yet."))
+      nodes.push(
+        messageBox(
+          filterRef
+            ? "No commits reachable from this branch."
+            : state.overview?.head
+              ? "No commits in this scope."
+              : "No commits yet.",
+        ),
+      )
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     const list = ui.virtualList({
@@ -869,7 +914,7 @@ export default plugin.defineWindow((ctx) => {
       grow: 1,
       count: state.commits.length,
       estimatedRowHeight: COMMIT_ROW_HEIGHT,
-      version: `${state.version}:${state.commits.length}:${state.scope}`,
+      version: `${state.version}:${state.commits.length}:${state.scope}:${state.selectedBranch ?? ""}`,
       rowKey: (index) => state.commits[index]?.hash ?? String(index),
       renderRow: (index) => buildCommitRow(view, state, index),
     })
@@ -991,6 +1036,7 @@ export default plugin.defineWindow((ctx) => {
   function buildBranchRow(view, state, index: number): UiNode {
     const branch = state.branches[index]
     if (!branch) return ui.box({})
+    const selected = state.selectedBranch === branchRefOf(branch)
     const badges: UiNode[] = []
     if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: "current", variant: "accent", shrink: false }))
     if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: "gone", variant: "warning", shrink: false }))
@@ -1015,6 +1061,10 @@ export default plugin.defineWindow((ctx) => {
         align: "center",
         radius: ROW_RADIUS,
         hover: "surface-hover",
+        fill: selected ? "surface-selected" : undefined,
+        onPress: () => {
+          toggleBranchFilter(state, branchRefOf(branch))
+        },
       },
       [
         ui.col({ w: "full", grow: 1, gap: 2 }, [
@@ -1062,10 +1112,62 @@ export default plugin.defineWindow((ctx) => {
           grow: 1,
           count: state.branches.length,
           estimatedRowHeight: BRANCH_ROW_HEIGHT,
-          version: `${state.version}:${state.branches.length}`,
+          version: `${state.version}:${state.branches.length}:${state.selectedBranch ?? ""}`,
           rowKey: (index) => state.branches[index]?.name ?? String(index),
           renderRow: (index) => buildBranchRow(view, state, index),
         }),
+      )
+    }
+    const selectedBranch = state.branches.find((item) => branchRefOf(item) === state.selectedBranch)
+    if (selectedBranch) {
+      nodes.push(
+        ui.box(
+          { key: "branch-details", w: "full", border: "border-weak", borderWidth: 1, radius: ROW_RADIUS },
+          [
+            ui.col({ w: "full", gap: 4, px: 12, py: 8 }, [
+              ui.row({ key: "branch-details-head", w: "full", gap: 8, align: "center" }, [
+                ui.text(selectedBranch.name, {
+                  size: 13,
+                  weight: "semibold",
+                  mono: true,
+                  grow: 1,
+                  shrink: true,
+                  minW: 0,
+                  truncate: true,
+                  help: branchRefOf(selectedBranch),
+                  helpSide: "top",
+                }),
+                ui.badge({
+                  key: "branch-details-kind",
+                  text: selectedBranch.remote ? "remote" : "local",
+                  variant: "neutral",
+                  shrink: false,
+                }),
+                selectedBranch.current
+                  ? ui.badge({ key: "branch-details-current", text: "current", variant: "accent", shrink: false })
+                  : null,
+              ].filter(Boolean) as UiNode[]),
+              ui.text(`${selectedBranch.sha.slice(0, 7)} ${selectedBranch.subject}`, {
+                size: 11,
+                color: "text-weak",
+                mono: true,
+                wrap: true,
+              }),
+              ui.text(
+                [
+                  formatDate(selectedBranch.date),
+                  selectedBranch.upstream ? `upstream ${selectedBranch.upstream}` : "no upstream",
+                  selectedBranch.gone
+                    ? "upstream gone"
+                    : selectedBranch.ahead > 0 || selectedBranch.behind > 0
+                      ? `↑${selectedBranch.ahead} ↓${selectedBranch.behind}`
+                      : "up to date",
+                ].join(" · "),
+                { size: 11, color: "text-weaker", wrap: true },
+              ),
+            ]),
+          ],
+        ),
       )
     }
     if (state.tags.length > 0) {

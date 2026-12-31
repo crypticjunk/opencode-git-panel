@@ -204,6 +204,7 @@ export const GitPanel = Rpc.define({
           cwd,
           scope: { type: "string", enum: ["current", "local", "all"] },
           limit: { type: "integer", minimum: 1, maximum: 500 },
+          branch: { type: "string" },
         },
         ["cwd", "scope", "limit"],
       ),
