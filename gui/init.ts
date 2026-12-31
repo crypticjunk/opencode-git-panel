@@ -564,6 +564,12 @@ export default plugin.defineWindow((ctx) => {
       state.details = details
       state.commitDiffText = diff.patch
       setDiffDoc(state, "commitDiffDoc", diff.patch)
+      // Open on the first file's diff: the pane then shows a single file's
+      // patch natively instead of the whole-commit patch — a text wall when
+      // the commit touches many files. The whole patch stays cached; clicking
+      // the highlighted file again returns to it.
+      const firstFile = details.files[0]
+      if (firstFile) void loadCommitFileDiff(state, hash, firstFile.path)
     } catch (error) {
       if (state.expandedHash !== hash) return
       state.detailsError = error instanceof Error ? error.message : String(error)

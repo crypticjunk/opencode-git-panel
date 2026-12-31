@@ -14,10 +14,10 @@ OpenCode window — no separate Git client, no GitHub.
 One panel, five tabs:
 
 - **History** — the commit graph with topological lanes and merge visualization, and a
-  scope switch (**HEAD** / **Local** / **All**). Expand a commit to see its details and
-  its patch; click a file in the details to view that file's diff on its own (click it
-  again to return to the whole patch) — multi-file commits stay readable one file at a
-  time. Unpushed commits carry a warning badge, and a header counter shows how far
+  scope switch (**HEAD** / **Local** / **All**). Expand a commit to see its details; the
+  patch pane opens on the first file's diff — click any file to switch to it, and click
+  the selected file again to return to the whole patch. Multi-file commits stay readable
+  one file at a time. Unpushed commits carry a warning badge, and a header counter shows how far
   the current branch is ahead of its base. When a branch filter is active (see Branches),
   the graph narrows to the commits reachable from that branch.
 - **Changes** — working-tree, staged and untracked files, sectioned, with a native diff
