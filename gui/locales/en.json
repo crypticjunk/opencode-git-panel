@@ -16,6 +16,8 @@
   "help.panes.body": "Every list/diff split has a draggable divider. The height you drag to is remembered for this window and resets on restart.",
   "help.privacy.title": "Privacy & security",
   "help.privacy.body": "Local only, by design: no network access, no credentials, no write operations. OpenCode enforces the capabilities a plugin declares at runtime — this plugin declares server-rpc only.",
+  "help.limits.title": "Known limitations",
+  "help.limits.body": "Patches over 1500 lines render as clipped text instead of the native diff view. The diff layout (Unified | Split) and the branch filter are per-session choices — they reset when the panel reloads.",
   "help.about.title": "About",
-  "help.about.body": "Git Panel — MIT license. Source: github.com/crypticjunk/opencode-git-panel. Known limitations: patches over 1500 lines render as clipped text instead of the native diff view, and the diff layout choice is per session (it resets on reload)."
+  "help.about.body": "Git Panel — MIT license. Source: github.com/crypticjunk/opencode-git-panel."
 }
