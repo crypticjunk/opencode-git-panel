@@ -79,10 +79,12 @@ type Tab = "history" | "changes" | "branches" | "stash" | "help"
 type DiffMode = "unified" | "split"
 
 /** Persisted per-repository settings (the "settings" store), keyed by the
- *  session's directory. Both fields are optional: absent means "default". */
+ *  session's directory. All fields are optional: absent means "default". */
 type PanelSettings = {
   diffMode?: DiffMode
+  scope?: LogScope
   branchFilter?: string
+  expandedHash?: string
 }
 
 const TABS: { id: Tab; label: string }[] = [
@@ -201,8 +203,9 @@ export default plugin.defineWindow((ctx) => {
       const path = paths[i]
       if (path !== state.directory) next[path] = record[path]
     }
-    const entry: PanelSettings = { diffMode: state.diffMode }
+    const entry: PanelSettings = { diffMode: state.diffMode, scope: state.scope }
     if (state.selectedBranch) entry.branchFilter = state.selectedBranch
+    if (state.expandedHash) entry.expandedHash = state.expandedHash
     next[state.directory] = entry
     settings.Set(next)
   }
@@ -246,7 +249,9 @@ export default plugin.defineWindow((ctx) => {
       tab: "history",
       scope: "local",
       diffMode: stored.diffMode === "split" ? "split" : "unified",
+      scope: stored.scope === "current" || stored.scope === "all" ? stored.scope : "local",
       selectedBranch: typeof stored.branchFilter === "string" ? stored.branchFilter : undefined,
+      expandedHash: typeof stored.expandedHash === "string" ? stored.expandedHash : undefined,
       commits: [],
       graph: { rows: [], lanes: 1 },
       branches: [],
@@ -380,6 +385,13 @@ export default plugin.defineWindow((ctx) => {
         state.details = null
         setDiffDoc(state, "commitDiffDoc", undefined)
         state.commitDiffText = undefined
+        persistSettings(state)
+      }
+      // A commit restored from the persisted settings may be in the fresh log
+      // but its details and patch are not loaded yet; fetch them now (the
+      // reconciliation above already dropped a hash that fell out of the log).
+      if (state.expandedHash && !state.details && !state.detailsLoading) {
+        void expandCommit(state, state.expandedHash)
       }
       state.error = undefined
     } catch (error) {
@@ -464,17 +476,26 @@ export default plugin.defineWindow((ctx) => {
   async function toggleCommit(state: State, hash: string) {
     if (state.expandedHash === hash) {
       state.expandedHash = undefined
+      persistSettings(state)
       setDiffDoc(state, "commitDiffDoc", undefined)
       state.commitDiffText = undefined
       bump(state)
       return
     }
+    await expandCommit(state, hash)
+  }
+
+  /** Expand a commit and load its details + patch. Shared by the click handler
+   *  and the post-refresh restore path (a persisted expandedHash whose details
+   *  are not loaded yet). */
+  async function expandCommit(state: State, hash: string) {
     state.expandedHash = hash
     state.details = null
     state.detailsLoading = true
     state.detailsError = undefined
     state.commitDiffText = undefined
     setDiffDoc(state, "commitDiffDoc", undefined)
+    persistSettings(state)
     bump(state)
     try {
       const cwd = cwdOf(state)
@@ -955,6 +976,7 @@ export default plugin.defineWindow((ctx) => {
                 const next = event.value as LogScope | undefined
                 if (!next || next === state.scope || state.refreshing) return
                 state.scope = next
+                persistSettings(state)
                 void reloadCommits(state)
               }),
             }),
