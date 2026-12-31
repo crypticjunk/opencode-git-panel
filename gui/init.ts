@@ -691,6 +691,10 @@ export default plugin.defineWindow((ctx) => {
           if (!next || next === state.tab) return
           state.tab = next
           bump(state)
+          // Every tab switch reloads all data (user decision 2026-12-31): the
+          // bump above paints the new tab immediately, refresh() then updates
+          // it in place. refresh() is a no-op while one is already running.
+          void refresh(state)
         }),
       }),
     ])
