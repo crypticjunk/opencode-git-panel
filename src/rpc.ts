@@ -237,7 +237,9 @@ export const GitPanel = Rpc.define({
       errors: { failed },
     },
     commitDiff: {
-      input: input({ cwd, hash: commitHash }, ["cwd", "hash"]),
+      // `file` is optional: without it the whole commit's patch, with it the
+      // patch limited to that one path (the History tab's per-file view).
+      input: input({ cwd, hash: commitHash, file: repoPath }, ["cwd", "hash"]),
       output: patchSchema,
       errors: { failed },
     },

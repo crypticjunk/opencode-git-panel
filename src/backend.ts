@@ -35,8 +35,9 @@ export interface Backend {
   show(cwd: string, hash: string, signal?: AbortSignal): Promise<CommitDetails>
   /** The working-tree, staged or untracked diff of one path, as a unified patch. */
   diff(cwd: string, path: string, staged: boolean, untracked: boolean, signal?: AbortSignal): Promise<string>
-  /** One commit's patch; a merge shows the diff against its first parent. */
-  commitDiff(cwd: string, hash: string, signal?: AbortSignal): Promise<string>
+  /** One commit's patch; a merge shows the diff against its first parent. With
+   *  `file`, the patch is limited to that one path (the History tab's per-file view). */
+  commitDiff(cwd: string, hash: string, file?: string, signal?: AbortSignal): Promise<string>
   unpushed(cwd: string, signal?: AbortSignal): Promise<Unpushed>
   stashList(cwd: string, signal?: AbortSignal): Promise<Stash[]>
   stashShow(cwd: string, selector: string, signal?: AbortSignal): Promise<StashPreview>
@@ -273,12 +274,17 @@ export function createBackend(): Backend {
       )
     },
 
-    commitDiff: async (cwd, hash, signal) => {
+    commitDiff: async (cwd, hash, file, signal) => {
       const sha = commitHash(hash)
       // Same first-parent view as `show`: a merge's patch is the diff against its first parent.
+      // A `file` limits the patch to that one path — the same literal top-anchored
+      // pathspec the `diff` method uses, so a path can never become a git option.
       return git(
         cwd,
-        ["-c", "core.quotePath=false", "show", "--format=", "--no-show-signature", "--no-color", "--no-ext-diff", "--patch", "-M", "-m", "--first-parent", sha, "--"],
+        [
+          "-c", "core.quotePath=false", "show", "--format=", "--no-show-signature", "--no-color", "--no-ext-diff",
+          "--patch", "-M", "-m", "--first-parent", sha, "--", ...(file ? [pathspec(file)] : []),
+        ],
         signal,
       )
     },
