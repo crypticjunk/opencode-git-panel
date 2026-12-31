@@ -24,7 +24,7 @@ jobs:
           TOKEN: ${{ secrets.CODEBERG_TOKEN }}
         run: |
           REPO="${GITHUB_REPOSITORY#*/}"
-          BODY=$(printf '{"name":"%s","default_branch":"main","private":true}' "$REPO")
+          BODY=$(printf '{"name":"%s","default_branch":"main","private":false}' "$REPO")
           curl -sf -X POST "https://codeberg.org/api/v1/user/repos" \
             -H "Authorization: token ${TOKEN}" \
             -H "Content-Type: application/json" \
