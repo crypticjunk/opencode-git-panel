@@ -49,8 +49,8 @@ export default Plugin.define({
         return guard(context, async () => ({ patch: await backend.diff(cwd, path, staged, untracked, context.signal) }))
       },
       commitDiff: async (input: unknown, context: RpcCallContext) => {
-        const { cwd, hash } = input as { cwd: string; hash: string }
-        return guard(context, async () => ({ patch: await backend.commitDiff(cwd, hash, context.signal) }))
+        const { cwd, hash, file } = input as { cwd: string; hash: string; file?: string }
+        return guard(context, async () => ({ patch: await backend.commitDiff(cwd, hash, file, context.signal) }))
       },
       unpushed: async (input: unknown, context: RpcCallContext) =>
         guard(context, () => backend.unpushed((input as { cwd: string }).cwd, context.signal)),

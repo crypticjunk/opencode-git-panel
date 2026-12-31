@@ -158,6 +158,13 @@ interface State {
   detailsError?: string
   commitDiffText?: string
   commitDiffDoc?: unknown
+  /** Path selected in the expanded commit's file list; the patch pane shows that
+   *  file's diff instead of the whole-commit patch. Undefined = whole patch. */
+  selectedCommitFile?: string
+  commitFileDiffText?: string
+  commitFileDiffDoc?: unknown
+  commitFileDiffLoading: boolean
+  commitFileDiffError?: string
   branches: Branch[]
   /** Fully-qualified ref selected in the Branches tab; filters the History graph. */
   selectedBranch?: string
@@ -302,6 +309,7 @@ export default plugin.defineWindow((ctx) => {
       tags: [],
       stashes: [],
       detailsLoading: false,
+      commitFileDiffLoading: false,
       fileDiffLoading: false,
       stashPreviewLoading: false,
     }
@@ -429,6 +437,7 @@ export default plugin.defineWindow((ctx) => {
         state.details = null
         setDiffDoc(state, "commitDiffDoc", undefined)
         state.commitDiffText = undefined
+        clearCommitFileDiff(state)
         persistSettings(state)
       }
       // A commit restored from the persisted settings may be in the fresh log
@@ -476,6 +485,7 @@ export default plugin.defineWindow((ctx) => {
         state.details = null
         setDiffDoc(state, "commitDiffDoc", undefined)
         state.commitDiffText = undefined
+        clearCommitFileDiff(state)
       }
       state.error = undefined
     } catch (error) {
@@ -500,7 +510,7 @@ export default plugin.defineWindow((ctx) => {
   // Commit details + per-commit diff (History tab; the patch pane renders below the list).
   // -----------------------------------------------------------------------
 
-  function setDiffDoc(state: State, key: "commitDiffDoc" | "fileDiffDoc" | "stashDiffDoc", text: string | undefined) {
+  function setDiffDoc(state: State, key: "commitDiffDoc" | "commitFileDiffDoc" | "fileDiffDoc" | "stashDiffDoc", text: string | undefined) {
     const existing = state[key]
     if (existing) existing.Close()
     state[key] = null
@@ -523,6 +533,7 @@ export default plugin.defineWindow((ctx) => {
       persistSettings(state)
       setDiffDoc(state, "commitDiffDoc", undefined)
       state.commitDiffText = undefined
+      clearCommitFileDiff(state)
       bump(state)
       return
     }
@@ -539,6 +550,7 @@ export default plugin.defineWindow((ctx) => {
     state.detailsError = undefined
     state.commitDiffText = undefined
     setDiffDoc(state, "commitDiffDoc", undefined)
+    clearCommitFileDiff(state)
     persistSettings(state)
     bump(state)
     try {
@@ -552,12 +564,62 @@ export default plugin.defineWindow((ctx) => {
       state.details = details
       state.commitDiffText = diff.patch
       setDiffDoc(state, "commitDiffDoc", diff.patch)
+      // Open on the first file's diff: the pane then shows a single file's
+      // patch natively instead of the whole-commit patch — a text wall when
+      // the commit touches many files. The whole patch stays cached; clicking
+      // the highlighted file again returns to it.
+      const firstFile = details.files[0]
+      if (firstFile) void loadCommitFileDiff(state, hash, firstFile.path)
     } catch (error) {
       if (state.expandedHash !== hash) return
       state.detailsError = error instanceof Error ? error.message : String(error)
     } finally {
       if (state.expandedHash === hash) {
         state.detailsLoading = false
+        bump(state)
+      }
+    }
+  }
+
+  /** Forget the expanded commit's per-file selection (collapse, another commit,
+   *  or the commit leaving the log): the patch pane falls back to the whole patch. */
+  function clearCommitFileDiff(state: State) {
+    state.selectedCommitFile = undefined
+    state.commitFileDiffText = undefined
+    state.commitFileDiffError = undefined
+    state.commitFileDiffLoading = false
+    setDiffDoc(state, "commitFileDiffDoc", undefined)
+  }
+
+  /** Commit-details file click: load that file's patch with one RPC and show it
+   *  in the patch pane; tapping the selected file again returns to the
+   *  whole-commit patch. Mirrors loadFileDiff (Changes tab) — a multi-file
+   *  commit whose combined patch is over the DiffDocument bound still shows
+   *  every single file natively. */
+  async function loadCommitFileDiff(state: State, hash: string, path: string) {
+    if (state.selectedCommitFile === path && !state.commitFileDiffLoading) {
+      clearCommitFileDiff(state)
+      bump(state)
+      return
+    }
+    state.selectedCommitFile = path
+    state.commitFileDiffText = undefined
+    state.commitFileDiffError = undefined
+    setDiffDoc(state, "commitFileDiffDoc", undefined)
+    state.commitFileDiffLoading = true
+    bump(state)
+    try {
+      const res = await call<{ patch: string }>(state, "commitDiff", { cwd: cwdOf(state), hash, file: path })
+      // The user may have deselected, picked another file or collapsed meanwhile.
+      if (state.selectedCommitFile !== path) return
+      state.commitFileDiffText = res.patch
+      setDiffDoc(state, "commitFileDiffDoc", res.patch)
+    } catch (error) {
+      if (state.selectedCommitFile !== path) return
+      state.commitFileDiffError = error instanceof Error ? error.message : String(error)
+    } finally {
+      if (state.selectedCommitFile === path) {
+        state.commitFileDiffLoading = false
         bump(state)
       }
     }
@@ -977,10 +1039,26 @@ export default plugin.defineWindow((ctx) => {
       if (details.files.length > 0) {
         block.push(
           ui.col({ key: `files:${commit.hash}`, w: "full", gap: 2, mt: 4 }, details.files.map((file) =>
-            ui.row({ key: `${commit.hash}:${file.path}`, w: "full", gap: 6, align: "center" }, [
-              ui.badge({ key: `${commit.hash}:${file.path}:status`, text: file.status, variant: statusVariant(file.status), mono: true }),
-              ui.text(file.path, { size: 11, color: "text-weak", truncate: true }),
-            ]),
+            ui.row(
+              {
+                key: `${commit.hash}:${file.path}`,
+                w: "full",
+                px: 6,
+                py: 3,
+                gap: 6,
+                align: "center",
+                radius: ROW_RADIUS,
+                fill: state.selectedCommitFile === file.path ? "surface-selected" : undefined,
+                hover: "surface-hover",
+                onPress: () => {
+                  void loadCommitFileDiff(state, commit.hash, file.path)
+                },
+              },
+              [
+                ui.badge({ key: `${commit.hash}:${file.path}:status`, text: file.status, variant: statusVariant(file.status), mono: true }),
+                ui.text(file.path, { size: 11, color: "text-weak", truncate: true }),
+              ],
+            ),
           )),
         )
       }
@@ -1077,8 +1155,21 @@ export default plugin.defineWindow((ctx) => {
     // resizes it; onResize only bumps so the re-render reads back the height the
     // host persisted (see splitResizeHandler). Children are positional:
     // [list pane, diff pane] (the docs' { first, second } names the roles).
-    const diff = diffPane("commit-diff", state.commitDiffDoc, state.commitDiffText, state.diffMode)
-    if (diff) {
+    // With a file selected in the expanded commit, the pane shows that file's
+    // patch (loading/error included); otherwise the whole-commit patch. A
+    // multi-file commit whose combined patch is over the DiffDocument bound
+    // stays navigable file by file.
+    const fileSelected = state.selectedCommitFile !== undefined
+    const paneChildren: UiNode[] = []
+    if (fileSelected) {
+      if (state.commitFileDiffLoading) paneChildren.push(ui.text(I18n.T("changes.loadingDiff"), { size: 11, color: "text-weak" }))
+      if (state.commitFileDiffError) paneChildren.push(ui.text(state.commitFileDiffError, { size: 11, color: "status-danger", wrap: true }))
+    }
+    const diff = fileSelected
+      ? diffPane("commit-file-diff", state.commitFileDiffDoc, state.commitFileDiffText, state.diffMode)
+      : diffPane("commit-diff", state.commitDiffDoc, state.commitDiffText, state.diffMode)
+    if (diff) paneChildren.push(diff)
+    if (fileSelected || diff) {
       nodes.push(
         ui.splitPane(
           { key: "history-split", dir: "vertical", size: paneSizeOf(state, "history-split"), minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state, "history-split") },
@@ -1086,7 +1177,7 @@ export default plugin.defineWindow((ctx) => {
             list,
             ui.box(
               { key: "commit-diff-wrap", w: "full", grow: 1, ml: 10, mb: 10, border: "border-weak", borderWidth: 1, radius: ROW_RADIUS, clip: true },
-              [ui.col({ w: "full", grow: 1, px: 10, py: 8, gap: 6 }, [diff])],
+              [ui.col({ w: "full", grow: 1, px: 10, py: 8, gap: 6 }, paneChildren)],
             ),
           ],
         ),
