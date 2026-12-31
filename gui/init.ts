@@ -708,6 +708,7 @@ export default plugin.defineWindow((ctx) => {
         mono: true,
         shrink: false,
         help: full.length > BADGE_LABEL_MAX ? full : undefined,
+        helpSide: "top",
       })
     })
     if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning", shrink: false }))
@@ -729,10 +730,9 @@ export default plugin.defineWindow((ctx) => {
       },
       [
         row ? graphCanvas(row, state.graph.lanes) : ui.box({ w: 20, h: GRAPH_ROW_HEIGHT }),
-        ui.col({ w: "full", grow: 1, gap: 2 }, [
+        ui.col({ grow: 1, shrink: true, minW: 0, gap: 2 }, [
           ui.row({ key: `commit-line:${commit.hash}`, w: "full", gap: 6, align: "center" }, [
-            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", shrink: true, truncate: true, wrap: false }),
-            ui.spacer({ grow: 1 }),
+            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", grow: 1, shrink: true, minW: 0, truncate: true, wrap: false }),
             ...badges,
           ]),
           ui.row({ key: `commit-meta:${commit.hash}`, w: "full", gap: 8 }, [
@@ -976,12 +976,14 @@ export default plugin.defineWindow((ctx) => {
               size: 12,
               weight: branch.current ? "semibold" : "medium",
               mono: true,
+              grow: 1,
               shrink: true,
+              minW: 0,
               truncate: true,
               wrap: false,
               help: branch.name,
+              helpSide: "top",
             }),
-            ui.spacer({ grow: 1 }),
             ...badges,
             branch.remote
               ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral", shrink: false })
