@@ -516,6 +516,14 @@ export default plugin.defineWindow((ctx) => {
     return ref.name
   }
 
+  // Compact badge label: cap long ref/branch/tag names so a row of badges can never
+  // sum wider than the row (the full name stays visible in the Branches tab / the
+  // expanded commit). Deterministic bound; complements `shrink: true` on the badges.
+  const BADGE_LABEL_MAX = 15
+  function capLabel(text: string, max: number): string {
+    return text.length > max ? text.slice(0, max - 1) + "…" : text
+  }
+
   function refVariant(ref: Ref): "neutral" | "accent" | "subtle" | "warning" | "danger" | "success" {
     if (ref.kind === "head" || ref.kind === "local") return "accent"
     if (ref.kind === "tag") return "warning"
@@ -691,10 +699,19 @@ export default plugin.defineWindow((ctx) => {
     const expanded = state.expandedHash === commit.hash
     const isUnpushed = state.unpushed?.unpushed.some((item) => item.hash === commit.hash) ?? false
 
-    const badges: UiNode[] = commit.refs.map((ref) =>
-      ui.badge({ key: `${commit.hash}:${ref.kind}:${ref.name}`, text: refLabel(ref), variant: refVariant(ref), mono: true }),
-    )
-    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning" }))
+    const badges: UiNode[] = commit.refs.map((ref) => {
+      const full = refLabel(ref)
+      return ui.badge({
+        key: `${commit.hash}:${ref.kind}:${ref.name}`,
+        text: capLabel(full, BADGE_LABEL_MAX),
+        variant: refVariant(ref),
+        mono: true,
+        shrink: false,
+        help: full.length > BADGE_LABEL_MAX ? full : undefined,
+        helpSide: "top",
+      })
+    })
+    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning", shrink: false }))
 
     const main = ui.row(
       {
@@ -713,9 +730,9 @@ export default plugin.defineWindow((ctx) => {
       },
       [
         row ? graphCanvas(row, state.graph.lanes) : ui.box({ w: 20, h: GRAPH_ROW_HEIGHT }),
-        ui.col({ w: "full", grow: 1, gap: 2 }, [
+        ui.col({ grow: 1, shrink: true, minW: 0, gap: 2 }, [
           ui.row({ key: `commit-line:${commit.hash}`, w: "full", gap: 6, align: "center" }, [
-            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", grow: 1, truncate: true }),
+            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", grow: 1, shrink: true, minW: 0, truncate: true, wrap: false }),
             ...badges,
           ]),
           ui.row({ key: `commit-meta:${commit.hash}`, w: "full", gap: 8 }, [
@@ -928,8 +945,8 @@ export default plugin.defineWindow((ctx) => {
     const branch = state.branches[index]
     if (!branch) return ui.box({})
     const badges: UiNode[] = []
-    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: "current", variant: "accent" }))
-    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: "gone", variant: "warning" }))
+    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: "current", variant: "accent", shrink: false }))
+    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: "gone", variant: "warning", shrink: false }))
     if (branch.ahead > 0 || branch.behind > 0) {
       badges.push(
         ui.badge({
@@ -937,6 +954,7 @@ export default plugin.defineWindow((ctx) => {
           text: `↑${branch.ahead} ↓${branch.behind}`,
           variant: branch.behind > 0 ? "warning" : "subtle",
           mono: true,
+          shrink: false,
         }),
       )
     }
@@ -954,10 +972,21 @@ export default plugin.defineWindow((ctx) => {
       [
         ui.col({ w: "full", grow: 1, gap: 2 }, [
           ui.row({ key: `branch-line:${branch.name}`, w: "full", gap: 6, align: "center" }, [
-            ui.text(branch.name, { size: 12, weight: branch.current ? "semibold" : "medium", mono: true, truncate: true }),
+            ui.text(branch.name, {
+              size: 12,
+              weight: branch.current ? "semibold" : "medium",
+              mono: true,
+              grow: 1,
+              shrink: true,
+              minW: 0,
+              truncate: true,
+              wrap: false,
+              help: branch.name,
+              helpSide: "top",
+            }),
             ...badges,
             branch.remote
-              ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral" })
+              ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral", shrink: false })
               : null,
           ].filter(Boolean) as UiNode[]),
           ui.row({ key: `branch-meta:${branch.name}`, w: "full", gap: 8 }, [
