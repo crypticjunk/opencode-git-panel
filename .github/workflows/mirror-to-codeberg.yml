@@ -8,6 +8,17 @@ on:
   schedule:
     - cron: '0 */12 * * *'
 
+# Least privilege: the workflow only reads the repository (checkout) to mirror
+# it — the Codeberg push authenticates with CODEBERG_TOKEN, not GITHUB_TOKEN.
+permissions:
+  contents: read
+
+# One mirror run at a time: push, schedule and dispatch triggers can overlap;
+# queue them instead of racing two pushes at Codeberg.
+concurrency:
+  group: codeberg-mirror
+  cancel-in-progress: false
+
 jobs:
   mirror:
     name: Mirror
