@@ -9,7 +9,7 @@
   "help.changes.title": "Changes",
   "help.changes.body": "The working-tree changes of the current checkout, grouped into conflicts, untracked, staged and unstaged files. Click a file to see its diff in the pane below. The list refreshes whenever you switch tabs or press Refresh.",
   "help.branches.title": "Branches",
-  "help.branches.body": "Local and remote branches: the current branch is marked, gone-upstream and ahead/behind counts are shown, and a separate section lists tags with their target commit. A read-only overview — branch management is intentionally not part of this panel.",
+  "help.branches.body": "Local and remote branches: the current branch is marked, gone-upstream and ahead/behind counts are shown, and a separate section lists tags with their target commit. Click a branch to see its details (tip commit, upstream, tracking) and to limit the History graph to the commits reachable from it — click it again, or press Clear in the History toolbar, to lift the filter. Branch management (checkout, merge, delete) is intentionally not part of this panel.",
   "help.stash.title": "Stash",
   "help.stash.body": "Your stash entries with selector, message and date. Click an entry for its stat and a colored patch preview. Stash management (apply, pop, drop) is out of scope — this tab is view-only by design.",
   "help.panes.title": "Resizable panes",

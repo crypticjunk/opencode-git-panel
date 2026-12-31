@@ -29,7 +29,7 @@ const UNTRACKED_DIFF_LIMIT = 20
 export interface Backend {
   /** The repository header; null when `cwd` is not a git repository. */
   overview(cwd: string, signal?: AbortSignal): Promise<Overview | null>
-  log(cwd: string, scope: LogScope, limit: number, signal?: AbortSignal): Promise<Commit[]>
+  log(cwd: string, scope: LogScope, limit: number, branch?: string, signal?: AbortSignal): Promise<Commit[]>
   branches(cwd: string, signal?: AbortSignal): Promise<Branch[]>
   tags(cwd: string, signal?: AbortSignal): Promise<Tag[]>
   show(cwd: string, hash: string, signal?: AbortSignal): Promise<CommitDetails>
@@ -189,10 +189,14 @@ export function createBackend(): Backend {
       }
     },
 
-    log: async (cwd, scope, limit, signal) => {
+    log: async (cwd, scope, limit, branch, signal) => {
       const count = Math.min(LOG_LIMIT_MAX, Math.max(1, Math.floor(limit) || 1))
+      // An explicit branch filter (the Branches-tab selection) wins over the
+      // scope selector: git log <ref> lists the commits reachable from it.
+      const ref = branch ? branchRef(branch) : null
       const args = ["log", "--topo-order", "--decorate=full", "--no-show-signature", `--format=${LOG_FORMAT}`, `-n${count}`]
       const refs = async () => {
+        if (ref) return [ref]
         if (scope === "current") return ["HEAD"]
         if (scope === "all") return ["--branches", "--remotes", "--tags", "HEAD"]
         // Local branches and their upstreams: the user's own work, without every remote branch of a busy repository.
@@ -326,6 +330,19 @@ function commitHash(value: string) {
 function stashSelector(selector: string) {
   if (!/^stash@\{\d+\}$/.test(selector)) throw new Error(`"${selector}" is not a stash.`)
   return selector
+}
+
+function branchRef(value: string) {
+  // Only fully-qualified refs, as the Branches tab builds them. The character
+  // class keeps out leading dashes, rev syntax (~ ^ : ? *) and whitespace; a
+  // ref can never become a git option because it starts with "refs/". The RPC
+  // validator's pattern checks are disabled by default, so this is the gate.
+  const match = /^refs\/(heads|remotes)\/(.+)$/.exec(value)
+  const rest = match ? match[2] : null
+  if (!rest || rest.includes("..") || /(^|\/)\./.test(rest) || rest.endsWith("/") || /[^A-Za-z0-9._\/-]/.test(rest)) {
+    throw new Error(`"${value}" is not a branch ref.`)
+  }
+  return value
 }
 
 /** A path from `git status` as a pathspec: relative to the top of the work tree, with `*` and `[` taken literally. */
