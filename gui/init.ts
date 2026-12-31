@@ -1158,13 +1158,13 @@ export default plugin.defineWindow((ctx) => {
 
   function buildHelp(view, state): UiNode {
     const nodes: UiNode[] = [
-      ui.text(I18n.T("help.title"), { size: 15, weight: "semibold" }),
-      ui.text(I18n.T("help.intro"), { size: 12, color: "text-weak", wrap: true }),
+      ui.text(I18n.T("help.title"), { size: 18, weight: "semibold" }),
+      ui.text(I18n.T("help.intro"), { size: 14, color: "text-weak", wrap: true }),
     ]
     for (const section of HELP_SECTIONS) {
       nodes.push(
-        ui.text(I18n.T(section[0]), { size: 13, weight: "semibold" }),
-        ui.text(I18n.T(section[1]), { size: 12, color: "text-weak", wrap: true }),
+        ui.text(I18n.T(section[0]), { size: 15, weight: "semibold" }),
+        ui.text(I18n.T(section[1]), { size: 14, color: "text-weak", wrap: true }),
       )
     }
     // The help content outgrows small windows; scrollY lets the box scroll
