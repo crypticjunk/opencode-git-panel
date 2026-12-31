@@ -135,6 +135,7 @@ interface State {
   stashPreview?: StashPreview | null
   stashPreviewLoading: boolean
   stashPreviewError?: string
+  stashDiffDoc?: unknown
 }
 
 export default plugin.defineWindow((ctx) => {
@@ -330,7 +331,7 @@ export default plugin.defineWindow((ctx) => {
   // Commit details + per-commit diff (History tab; the patch pane renders below the list).
   // -----------------------------------------------------------------------
 
-  function setDiffDoc(state: State, key: "commitDiffDoc" | "fileDiffDoc", text: string | undefined) {
+  function setDiffDoc(state: State, key: "commitDiffDoc" | "fileDiffDoc" | "stashDiffDoc", text: string | undefined) {
     const existing = state[key]
     if (existing) existing.Close()
     state[key] = null
@@ -451,11 +452,13 @@ export default plugin.defineWindow((ctx) => {
     if (state.selectedStash === selector) {
       state.selectedStash = undefined
       state.stashPreview = null
+      setDiffDoc(state, "stashDiffDoc", undefined)
       bump(state)
       return
     }
     state.selectedStash = selector
     state.stashPreview = null
+    setDiffDoc(state, "stashDiffDoc", undefined)
     state.stashPreviewError = undefined
     state.stashPreviewLoading = true
     bump(state)
@@ -463,6 +466,7 @@ export default plugin.defineWindow((ctx) => {
       const preview = await call<StashPreview>(state, "stashShow", { cwd: cwdOf(state), selector })
       if (state.selectedStash !== selector) return
       state.stashPreview = preview
+      setDiffDoc(state, "stashDiffDoc", preview.patch)
     } catch (error) {
       if (state.selectedStash !== selector) return
       state.stashPreviewError = error instanceof Error ? error.message : String(error)
@@ -1087,7 +1091,7 @@ export default plugin.defineWindow((ctx) => {
     const preview = state.stashPreview
     if (preview) {
       if (preview.stat) pane.push(ui.text(preview.stat, { size: 11, color: "text-weak", mono: true, wrap: true }))
-      const diff = diffPane("stash-diff", null, preview.patch)
+      const diff = diffPane("stash-diff", state.stashDiffDoc, preview.patch)
       if (diff) pane.push(diff)
     }
     if (pane.length > 0) {
