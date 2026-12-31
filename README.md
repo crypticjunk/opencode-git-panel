@@ -7,23 +7,36 @@ OpenCode window — no separate Git client, no GitHub.
 > **Local only · read only.** No network, no tokens, no writes. The plugin declares a
 > single capability (`server-rpc`) and OpenCode enforces it at runtime.
 
-![Git Panel — History tab with the commit graph](docs/screenshot.png)
+![Git Panel — History tab with the commit graph, diff-layout toggle and status badges](docs/screenshot.png)
 
 ## Features
 
-One panel, four tabs:
+One panel, five tabs:
 
 - **History** — the commit graph with topological lanes and merge visualization, and a
   scope switch (**HEAD** / **Local** / **All**). Expand a commit to see its details and
   its patch. Unpushed commits carry a warning badge, and a header counter shows how far
-  the current branch is ahead of its base.
+  the current branch is ahead of its base. When a branch filter is active (see Branches),
+  the graph narrows to the commits reachable from that branch.
 - **Changes** — working-tree, staged and untracked files, sectioned, with a native diff
-  viewer.
+  viewer. A **Unified / Split** switch in the header flips every diff pane between the
+  unified and the side-by-side layout.
 - **Branches** — local and remote branches with *current* / *gone* / *ahead-behind*
-  badges, plus tags.
+  badges, plus tags. Click a branch to see its details (tip commit, upstream, tracking)
+  and to filter the History graph to it.
 - **Stash** — list and preview your stashes (**view-only**).
+- **Help** — built-in documentation for every tab, the privacy model and the known
+  limitations.
 
-The diff panes are **resizable**: drag the divider to give the diff more room.
+Across the tabs:
+
+- **Resizable panes.** Every list/diff split has a draggable divider; the heights you
+  drag to are remembered per repository.
+- **Remembers your choices.** Diff layout, scope, branch filter, the last expanded commit
+  and the pane heights persist per repository and are restored when you reopen it.
+- **Stays current.** Switching tabs reloads the data, and Refresh reloads everything.
+- **64 interface languages.** The panel follows your desktop's language automatically —
+  see [Translations](#translations).
 
 ## Privacy & security
 
@@ -72,7 +85,24 @@ The config entry hot-reloads on save, so editing the GUI updates the panel live.
 
 Open a session whose directory is a Git repository — the panel resolves the session
 directory and scopes every Git call to that repository. Switch tabs to browse history,
-changes, branches and stash.
+changes, branches, stash and the built-in help.
+
+## Translations
+
+Git Panel ships catalogs for all **64 interface languages** that OpenCode supports, and
+the panel follows your desktop's interface language automatically — no configuration
+needed.
+
+English · 简体中文 · 繁體中文 · 한국어 · Deutsch · Español · Français · Dansk · 日本語 ·
+Polski · Русский · Українська · Bosanski · العربية · עברית · Norsk · Português (Brasil) ·
+ไทย · Türkçe · हिन्दी · Nederlands · Bahasa Indonesia · Tiếng Việt · Italiano · اردو ·
+پنجابی · Azərbaycanca · Suomi · Svenska · አማርኛ · Български · বাংলা · Català · Čeština ·
+ދިވެހި · རྫོང་ཁ · Ελληνικά · Eesti · فارسی · Føroyskt · Hrvatski · Magyar · Հայերեն ·
+Íslenska · ქართული · Taqbaylit · ខ្មែរ · ລາວ · Lietuvių · Latviešu · Македонски · Монгол ·
+Bahasa Melayu · မြန်မာ · नेपाली · Română · සිංහල · Slovenčina · Slovenščina · Shqip ·
+Српски · Тоҷикӣ · Türkmençe · Oʻzbekcha
+
+Translations are community-maintained — corrections and additions are always welcome.
 
 ## Development
 
@@ -80,7 +110,7 @@ changes, branches and stash.
   `show`, `diff`, `commitDiff`, `unpushed`, `stashList`, `stashShow`) plus parsers, all
   shell-free.
 - `gui/` — the Psychoscript GUI: `plugin.toml` (manifest), `init.ts` (panel), `graph.ts`
-  (commit-lane layout), `types.ts`.
+  (commit-lane layout), `types.ts`, `locales/` (the 64 catalogs).
 - The GUI talks to the server only through `Server.RpcAsync("git-panel", …)`.
 
 ## Known limitations
@@ -89,6 +119,11 @@ changes, branches and stash.
   read-only. Stash management (push/pop/drop) is a local write and is out of scope.
 - **Local only.** No pull requests, issues, CI or anything requiring GitHub auth — by
   design.
+- **Large patches render as text.** Diffs longer than 1500 lines are shown as clipped
+  plain text instead of the native diff view, to keep the UI responsive.
+- **Titles update on restart.** Changing the desktop language redraws the panel right
+  away, but the command and panel titles are registered once and only pick up the new
+  language after an app restart.
 
 ## License
 
