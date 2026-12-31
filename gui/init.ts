@@ -78,6 +78,13 @@ const LANE_COLORS = [
 type Tab = "history" | "changes" | "branches" | "stash" | "help"
 type DiffMode = "unified" | "split"
 
+/** Persisted per-repository settings (the "settings" store), keyed by the
+ *  session's directory. Both fields are optional: absent means "default". */
+type PanelSettings = {
+  diffMode?: DiffMode
+  branchFilter?: string
+}
+
 const TABS: { id: Tab; label: string }[] = [
   { id: "history", label: "History" },
   { id: "changes", label: "Changes" },
@@ -165,6 +172,40 @@ export default plugin.defineWindow((ctx) => {
   // interface language (en.json fallback, key itself last). The Help tab is
   // its first user; migrating the remaining labels is a follow-up.
   const I18n = ctx.GetService("I18n")
+  // The Store service persists panel settings (diff layout, branch filter)
+  // for every window and session, keyed by repository directory — they
+  // survive app restarts. The value is plain data; a Set lands on disk
+  // within 250 ms. Changes made in one window are not applied live to
+  // another open panel; they are restored when a session's state is
+  // (re)created.
+  const Store = ctx.GetService("Store")
+  const settings = Store.Value("settings", {} as Record<string, PanelSettings>)
+
+  /** The stored settings for a directory; an empty object when none are
+   *  stored or the value was hand-edited into a non-object. */
+  function storedSettings(directory: string): PanelSettings {
+    const all = settings.Get()
+    const record = all && typeof all === "object" ? all : {}
+    return record[directory] ?? {}
+  }
+
+  /** Write this state's diff layout and branch filter into the store, keeping
+   *  every other directory's entry. Called after each user-facing settings
+   *  change and when a refresh clears a filter whose branch is gone. */
+  function persistSettings(state: State) {
+    const all = settings.Get()
+    const record = all && typeof all === "object" ? all : {}
+    const next: Record<string, PanelSettings> = {}
+    const paths = Object.keys(record)
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i]
+      if (path !== state.directory) next[path] = record[path]
+    }
+    const entry: PanelSettings = { diffMode: state.diffMode }
+    if (state.selectedBranch) entry.branchFilter = state.selectedBranch
+    next[state.directory] = entry
+    settings.Set(next)
+  }
   // The Diff service backs ui.diffView. Look it up lazily and defensively: if
   // this host build lacks it, the panel keeps working through the text
   // fallback instead of failing the whole half at setup. Untyped on purpose —
@@ -191,6 +232,9 @@ export default plugin.defineWindow((ctx) => {
   // -----------------------------------------------------------------------
 
   function createState(sessionId: string, directory: string): State {
+    // Restore this repository's persisted settings; a stored value that is
+    // not a valid literal falls back to the default.
+    const stored = storedSettings(directory)
     return {
       sessionId,
       directory,
@@ -201,7 +245,8 @@ export default plugin.defineWindow((ctx) => {
       version: 0,
       tab: "history",
       scope: "local",
-      diffMode: "unified",
+      diffMode: stored.diffMode === "split" ? "split" : "unified",
+      selectedBranch: typeof stored.branchFilter === "string" ? stored.branchFilter : undefined,
       commits: [],
       graph: { rows: [], lanes: 1 },
       branches: [],
@@ -290,9 +335,16 @@ export default plugin.defineWindow((ctx) => {
         state.unpushed = null
       } else {
         state.cwd = overview.root
-        const [commits, branches, tags, stashes, unpushed] = await Promise.all([
+        // Branches load first: the persisted branch filter must be checked
+        // against the branches that still exist before the log call uses it —
+        // git log on a deleted ref fails, which would fail the whole load.
+        const branches = await call<Branch[]>(state, "branches", { cwd: overview.root })
+        if (state.selectedBranch && !branches.some((branch) => branchRefOf(branch) === state.selectedBranch)) {
+          state.selectedBranch = undefined
+          persistSettings(state)
+        }
+        const [commits, tags, stashes, unpushed] = await Promise.all([
           call<Commit[]>(state, "log", { cwd: overview.root, scope: state.scope, limit: COMMIT_LIMIT, branch: state.selectedBranch }),
-          call<Branch[]>(state, "branches", { cwd: overview.root }),
           call<Tag[]>(state, "tags", { cwd: overview.root }),
           call<Stash[]>(state, "stashList", { cwd: overview.root }),
           call<Unpushed>(state, "unpushed", { cwd: overview.root }),
@@ -383,6 +435,7 @@ export default plugin.defineWindow((ctx) => {
    *  pane; the commit list reloads right away so History is ready when opened. */
   function toggleBranchFilter(state: State, ref: string) {
     state.selectedBranch = state.selectedBranch === ref ? undefined : ref
+    persistSettings(state)
     bump(state)
     void reloadCommits(state)
   }
@@ -726,6 +779,7 @@ export default plugin.defineWindow((ctx) => {
             const next = event.value as DiffMode | undefined
             if (!next || next === state.diffMode) return
             state.diffMode = next
+            persistSettings(state)
             bump(state)
           }),
         }),

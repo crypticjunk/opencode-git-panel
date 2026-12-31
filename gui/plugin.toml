@@ -6,3 +6,8 @@ contract = "1.22"
 entry = "init.ts"
 description = "Local read-only Git overview panel: commit graph, branches, merges, tags, diffs, unpushed commits, stash (view-only)."
 capabilities = ["server-rpc"]
+
+# Persisted panel settings (diff layout and branch filter), keyed per
+# repository directory — they survive sessions and app restarts.
+[[stores]]
+name = "settings"
