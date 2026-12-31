@@ -78,18 +78,18 @@ const LANE_COLORS = [
 type Tab = "history" | "changes" | "branches" | "stash" | "help"
 type DiffMode = "unified" | "split"
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "history", label: "History" },
-  { id: "changes", label: "Changes" },
-  { id: "branches", label: "Branches" },
-  { id: "stash", label: "Stash" },
-  { id: "help", label: "Help" },
+const TABS: { id: Tab; labelKey: string }[] = [
+  { id: "history", labelKey: "tab.history" },
+  { id: "changes", labelKey: "tab.changes" },
+  { id: "branches", labelKey: "tab.branches" },
+  { id: "stash", labelKey: "tab.stash" },
+  { id: "help", labelKey: "tab.help" },
 ]
 
-const SCOPES: { id: LogScope; label: string }[] = [
-  { id: "current", label: "HEAD" },
-  { id: "local", label: "Local" },
-  { id: "all", label: "All" },
+const SCOPES: { id: LogScope; labelKey: string }[] = [
+  { id: "current", labelKey: "scope.head" },
+  { id: "local", labelKey: "scope.local" },
+  { id: "all", labelKey: "scope.all" },
 ]
 
 // Help tab sections: [heading key, body key] pairs into the locale catalog
@@ -663,7 +663,7 @@ export default plugin.defineWindow((ctx) => {
     if (overview) {
       chips.push(
         ui.text(overview.name, { size: 13, weight: "semibold", grow: 1, truncate: true }),
-        ui.badge({ key: "branch", text: overview.branch ?? "(detached)", variant: overview.branch ? "accent" : "warning", mono: true }),
+        ui.badge({ key: "branch", text: overview.branch ?? I18n.T("badge.detached"), variant: overview.branch ? "accent" : "warning", mono: true }),
       )
       if (overview.ahead > 0 || overview.behind > 0) {
         chips.push(
@@ -679,7 +679,7 @@ export default plugin.defineWindow((ctx) => {
         chips.push(ui.badge({ key: "operation", text: overview.operation, variant: "danger" }))
       }
       if (overview.stashes > 0) {
-        chips.push(ui.badge({ key: "stashes", text: `${overview.stashes} stash`, variant: "subtle" }))
+        chips.push(ui.badge({ key: "stashes", text: I18n.T("stash.count", { count: overview.stashes }), variant: "subtle" }))
       }
     } else {
       chips.push(ui.text(state.directory || "No directory", { size: 13, weight: "semibold", grow: 1, truncate: true }))
@@ -706,7 +706,7 @@ export default plugin.defineWindow((ctx) => {
         }),
         ui.button({
           key: "refresh",
-          text: "Refresh",
+          text: I18n.T("action.refresh"),
           size: "small",
           disabled: state.refreshing || state.loading,
           onPress: view.Handler(() => {
@@ -727,7 +727,7 @@ export default plugin.defineWindow((ctx) => {
     const stashCount = state.overview?.stashes ?? 0
     const items = TABS.map((tab) => ({
       id: tab.id,
-      label: tab.id === "help" ? I18n.T("help.tab") : tab.label,
+      label: I18n.T(tab.labelKey),
       badge:
         tab.id === "changes" && fileCount > 0
           ? String(fileCount)
@@ -776,7 +776,7 @@ export default plugin.defineWindow((ctx) => {
         helpSide: "top",
       })
     })
-    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning", shrink: false }))
+    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: I18n.T("badge.unpushed"), variant: "warning", shrink: false }))
 
     const main = ui.row(
       {
@@ -818,7 +818,7 @@ export default plugin.defineWindow((ctx) => {
     const children: UiNode[] = [main]
     const block: UiNode[] = []
     if (state.detailsLoading) {
-      block.push(ui.text("Loading commit…", { size: 11, color: "text-weak" }))
+      block.push(ui.text(I18n.T("history.loadingCommit"), { size: 11, color: "text-weak" }))
     } else if (state.detailsError) {
       block.push(ui.text(state.detailsError, { size: 11, color: "status-danger", wrap: true }))
     } else if (details) {
@@ -852,15 +852,15 @@ export default plugin.defineWindow((ctx) => {
           ? ui.row({ key: "branch-filter", gap: 8, align: "center" }, [
               ui.badge({
                 key: "branch-filter-badge",
-                text: `Branch: ${filterRef.replace(/^refs\/(heads|remotes)\//, "")}`,
+                text: I18n.T("history.filterBadge", { name: filterRef.replace(/^refs\/(heads|remotes)\//, "") }),
                 variant: "accent",
                 mono: true,
-                help: `History is limited to commits reachable from ${filterRef}`,
+                help: I18n.T("history.filterHelp", { ref: filterRef }),
                 helpSide: "top",
               }),
               ui.button({
                 key: "branch-filter-clear",
-                text: "Clear",
+                text: I18n.T("action.clear"),
                 size: "small",
                 onPress: view.Handler(() => {
                   toggleBranchFilter(state, filterRef)
@@ -869,7 +869,7 @@ export default plugin.defineWindow((ctx) => {
             ])
           : ui.segmented({
               key: "scope",
-              items: SCOPES.map((scope) => ({ id: scope.id, label: scope.label })),
+              items: SCOPES.map((scope) => ({ id: scope.id, label: I18n.T(scope.labelKey) })),
               value: state.scope,
               showLabels: true,
               onChange: view.Handler((event) => {
@@ -882,29 +882,29 @@ export default plugin.defineWindow((ctx) => {
         unpushed
           ? ui.text(
               unpushed.ahead > 0
-                ? `${unpushed.ahead} ahead of ${unpushed.base ?? "the base"}`
-                : `up to date with ${unpushed.base ?? "the base"}`,
+                ? I18n.T("history.ahead", { count: unpushed.ahead, base: unpushed.base ?? I18n.T("history.theBase") })
+                : I18n.T("history.upToDate", { base: unpushed.base ?? I18n.T("history.theBase") }),
               { size: 11, color: unpushed.ahead > 0 ? "status-warning" : "text-weaker", grow: 1, truncate: true },
             )
           : null,
       ].filter(Boolean) as UiNode[]),
     ]
     if (state.overview === null) {
-      nodes.push(messageBox("Not a git repository. Open a session in a git repository to see its history."))
+      nodes.push(messageBox(I18n.T("history.notRepo")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     if (state.loading && state.commits.length === 0) {
-      nodes.push(messageBox("Loading history…"))
+      nodes.push(messageBox(I18n.T("history.loading")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     if (state.commits.length === 0) {
       nodes.push(
         messageBox(
           filterRef
-            ? "No commits reachable from this branch."
+            ? I18n.T("history.emptyBranch")
             : state.overview?.head
-              ? "No commits in this scope."
-              : "No commits yet.",
+              ? I18n.T("history.emptyScope")
+              : I18n.T("history.emptyNew"),
         ),
       )
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
@@ -973,7 +973,7 @@ export default plugin.defineWindow((ctx) => {
         ui.badge({ key: `file-status:${entry.key}`, text: letter, variant: statusVariant(letter), mono: true }),
         ui.text(entry.file.path, { size: 12, grow: 1, truncate: true }),
         entry.file.origPath
-          ? ui.text(`from ${entry.file.origPath}`, { size: 10, color: "text-weaker", truncate: true })
+          ? ui.text(I18n.T("file.from", { path: entry.file.origPath }), { size: 10, color: "text-weaker", truncate: true })
           : null,
       ].filter(Boolean) as UiNode[],
     )
@@ -982,22 +982,22 @@ export default plugin.defineWindow((ctx) => {
   function buildChanges(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
-      nodes.push(messageBox("Not a git repository."))
+      nodes.push(messageBox(I18n.T("common.notRepo")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     const overview = state.overview
     if (overview) {
       const facts: UiNode[] = []
-      if (overview.upstream) facts.push(ui.text(`tracks ${overview.upstream}`, { size: 11, color: "text-weak" }))
-      if (overview.defaultBranch) facts.push(ui.text(`default: ${overview.defaultBranch}`, { size: 11, color: "text-weaker" }))
+      if (overview.upstream) facts.push(ui.text(I18n.T("changes.tracks", { name: overview.upstream }), { size: 11, color: "text-weak" }))
+      if (overview.defaultBranch) facts.push(ui.text(I18n.T("changes.default", { name: overview.defaultBranch }), { size: 11, color: "text-weaker" }))
       nodes.push(
-        ui.row({ key: "changes-meta", w: "full", px: 12, pb: 6, gap: 10 }, facts.length > 0 ? facts : [ui.text("clean checkout", { size: 11, color: "text-weaker" })]),
+        ui.row({ key: "changes-meta", w: "full", px: 12, pb: 6, gap: 10 }, facts.length > 0 ? facts : [ui.text(I18n.T("changes.cleanCheckout"), { size: 11, color: "text-weaker" })]),
       )
     }
     const entries = fileEntries(state)
     const list: UiNode =
       entries.length === 0
-        ? messageBox(state.loading ? "Loading changes…" : "Working tree clean — nothing to show.")
+        ? messageBox(state.loading ? I18n.T("changes.loading") : I18n.T("changes.clean"))
         : ui.virtualList({
             key: "files",
             w: "full",
@@ -1011,7 +1011,7 @@ export default plugin.defineWindow((ctx) => {
     // Diff pane for the selected file, below the list in a resizable split (the
     // divider is its top edge; the host persists a dragged height per pane key).
     const pane: UiNode[] = []
-    if (state.fileDiffLoading) pane.push(ui.text("Loading diff…", { size: 11, color: "text-weak" }))
+    if (state.fileDiffLoading) pane.push(ui.text(I18n.T("changes.loadingDiff"), { size: 11, color: "text-weak" }))
     if (state.fileDiffError) pane.push(ui.text(state.fileDiffError, { size: 11, color: "status-danger", wrap: true }))
     const diff = diffPane("file-diff", state.fileDiffDoc, state.fileDiffText, state.diffMode)
     if (diff) pane.push(diff)
@@ -1039,8 +1039,8 @@ export default plugin.defineWindow((ctx) => {
     if (!branch) return ui.box({})
     const selected = state.selectedBranch === branchRefOf(branch)
     const badges: UiNode[] = []
-    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: "current", variant: "accent", shrink: false }))
-    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: "gone", variant: "warning", shrink: false }))
+    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: I18n.T("badge.current"), variant: "accent", shrink: false }))
+    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: I18n.T("badge.gone"), variant: "warning", shrink: false }))
     if (branch.ahead > 0 || branch.behind > 0) {
       badges.push(
         ui.badge({
@@ -1084,13 +1084,13 @@ export default plugin.defineWindow((ctx) => {
             }),
             ...badges,
             branch.remote
-              ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral", shrink: false })
+              ? ui.badge({ key: `branch:${branch.name}:remote`, text: I18n.T("badge.remote"), variant: "neutral", shrink: false })
               : null,
           ].filter(Boolean) as UiNode[]),
           ui.row({ key: `branch-meta:${branch.name}`, w: "full", gap: 8 }, [
             ui.text(branch.sha, { size: 10, color: "text-weaker", mono: true }),
             ui.text(relativeDate(branch.date), { size: 10, color: "text-weaker" }),
-            ui.text(branch.upstream ? `→ ${branch.upstream}` : "no upstream", { size: 10, color: "text-weaker", truncate: true }),
+            ui.text(branch.upstream ? I18n.T("branch.tracks", { name: branch.upstream }) : I18n.T("branch.noUpstream"), { size: 10, color: "text-weaker", truncate: true }),
           ]),
         ]),
       ],
@@ -1100,11 +1100,11 @@ export default plugin.defineWindow((ctx) => {
   function buildBranches(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
-      nodes.push(messageBox("Not a git repository."))
+      nodes.push(messageBox(I18n.T("common.notRepo")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     if (state.branches.length === 0) {
-      nodes.push(messageBox("No branches found."))
+      nodes.push(messageBox(I18n.T("branches.empty")))
     } else {
       nodes.push(
         ui.virtualList({
@@ -1145,7 +1145,7 @@ export default plugin.defineWindow((ctx) => {
                   shrink: false,
                 }),
                 selectedBranch.current
-                  ? ui.badge({ key: "branch-details-current", text: "current", variant: "accent", shrink: false })
+                  ? ui.badge({ key: "branch-details-current", text: I18n.T("badge.current"), variant: "accent", shrink: false })
                   : null,
               ].filter(Boolean) as UiNode[]),
               ui.text(`${selectedBranch.sha.slice(0, 7)} ${selectedBranch.subject}`, {
@@ -1157,12 +1157,12 @@ export default plugin.defineWindow((ctx) => {
               ui.text(
                 [
                   formatDate(selectedBranch.date),
-                  selectedBranch.upstream ? `upstream ${selectedBranch.upstream}` : "no upstream",
+                  selectedBranch.upstream ? I18n.T("branch.upstream", { name: selectedBranch.upstream }) : I18n.T("branch.noUpstream"),
                   selectedBranch.gone
-                    ? "upstream gone"
+                    ? I18n.T("branch.upstreamGone")
                     : selectedBranch.ahead > 0 || selectedBranch.behind > 0
                       ? `↑${selectedBranch.ahead} ↓${selectedBranch.behind}`
-                      : "up to date",
+                      : I18n.T("branch.upToDate"),
                 ].join(" · "),
                 { size: 11, color: "text-weaker", wrap: true },
               ),
@@ -1176,7 +1176,7 @@ export default plugin.defineWindow((ctx) => {
         ui.col(
           { key: "tags", w: "full", gap: 2, px: 12, py: 8 },
           [
-            ui.text(`Tags (${state.tags.length})`, { size: 11, weight: "semibold", color: "text-weak" }),
+            ui.text(I18n.T("branches.tags", { count: state.tags.length }), { size: 11, weight: "semibold", color: "text-weak" }),
             ...state.tags.map((tag) =>
               ui.row({ key: `tag:${tag.name}`, w: "full", gap: 8, align: "center" }, [
                 ui.badge({ key: `tag:${tag.name}:badge`, text: tag.name, variant: "warning", mono: true }),
@@ -1195,12 +1195,12 @@ export default plugin.defineWindow((ctx) => {
   function buildStash(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
-      nodes.push(messageBox("Not a git repository."))
+      nodes.push(messageBox(I18n.T("common.notRepo")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     let list: UiNode
     if (state.stashes.length === 0) {
-      list = messageBox("No stashes. Stash management is out of scope — this tab is view-only.")
+      list = messageBox(I18n.T("stash.empty"))
     } else {
       list = ui.col(
         { key: "stash-list", w: "full", gap: 4, px: 10, py: 8 },
@@ -1232,7 +1232,7 @@ export default plugin.defineWindow((ctx) => {
       )
     }
     const pane: UiNode[] = []
-    if (state.stashPreviewLoading) pane.push(ui.text("Loading stash…", { size: 11, color: "text-weak" }))
+    if (state.stashPreviewLoading) pane.push(ui.text(I18n.T("stash.loadingPreview"), { size: 11, color: "text-weak" }))
     if (state.stashPreviewError) pane.push(ui.text(state.stashPreviewError, { size: 11, color: "status-danger", wrap: true }))
     const preview = state.stashPreview
     if (preview) {
@@ -1303,14 +1303,14 @@ export default plugin.defineWindow((ctx) => {
 
   ctx.AddCommand({
     id: "toggle",
-    title: "Git Panel: Toggle panel",
+    title: I18n.T("command.toggle"),
     run: () => Layout.TogglePanel("main"),
   })
 
   ctx.AddPanel({
     id: "main",
-    title: "Git Panel",
-    description: "Local, read-only git overview: history, changes, branches, stash.",
+    title: I18n.T("app.title"),
+    description: I18n.T("app.description"),
     wide: true,
     onFocus: (props: PanelProps) => {
       const state = stateFor(props)
