@@ -58,7 +58,13 @@ jobs:
             || echo "Description sync failed - non-fatal, mirror continues"
 
       - name: Mirror to Codeberg
-        uses: cssnr/mirror-repository-action@v1
+        # Pinned to the exact reviewed commit (what the v1 tag pointed at on
+        # 2026-12-31, = the action's v1.2.0 release). The action receives
+        # CODEBERG_TOKEN as input, so a movable tag would let a compromised
+        # maintainer account swap the code that sees it. Dependabot (see
+        # .github/dependabot.yml) proposes bumps as PRs; the "# v1" comment
+        # tells it which version this SHA is.
+        uses: cssnr/mirror-repository-action@2af5bf347684245f52b5f56502956a57f9b8813e # v1
         with:
           host: https://codeberg.org
           owner: netjunk

@@ -1,0 +1,11 @@
+# Keep the GitHub Actions used by the workflows current: Dependabot opens a
+# PR when a new version of a used action appears. The repo is public, so
+# version updates are free. The "# v1"-style comment after a pinned SHA tells
+# Dependabot which version that SHA corresponds to; tag-pinned first-party
+# actions (actions/checkout) are tracked by tag.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
