@@ -1,0 +1,56 @@
+name: Mirror to Codeberg
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['**']
+    tags: ['**']
+  schedule:
+    - cron: '0 */12 * * *'
+
+jobs:
+  mirror:
+    name: Mirror
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pre-create Codeberg repo (default main)
+        env:
+          TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+        run: |
+          REPO="${GITHUB_REPOSITORY#*/}"
+          BODY=$(printf '{"name":"%s","default_branch":"main","private":true}' "$REPO")
+          curl -sf -X POST "https://codeberg.org/api/v1/user/repos" \
+            -H "Authorization: token ${TOKEN}" \
+            -H "Content-Type: application/json" \
+            --data "$BODY" \
+            || echo "Pre-create: repo exists or already there - ok"
+
+      - name: Sync repo description to Codeberg
+        env:
+          TOKEN: ${{ secrets.CODEBERG_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          REPO="${GITHUB_REPOSITORY#*/}"
+          DESC=$(curl -sf -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}" | jq -r '.description // ""')
+          curl -sf -X PATCH "https://codeberg.org/api/v1/repos/netjunk/${REPO}" \
+            -H "Authorization: token ${TOKEN}" -H "Content-Type: application/json" \
+            --data "$(jq -n --arg d "${DESC}" '{description: $d}')" \
+            && echo "Description synced" \
+            || echo "Description sync failed - non-fatal, mirror continues"
+
+      - name: Mirror to Codeberg
+        uses: cssnr/mirror-repository-action@v1
+        with:
+          host: https://codeberg.org
+          owner: netjunk
+          username: netjunk
+          create: true
+          password: ${{ secrets.CODEBERG_TOKEN }}
