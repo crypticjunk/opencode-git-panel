@@ -55,7 +55,9 @@ const FILE_ROW_HEIGHT = 32
 const ROW_RADIUS = 6
 /** Initial height of the list pane in a resizable list/diff split, in logical points.
  *  `ui.splitPane` (contract 1.15) sizes its first pane from `size`; the host persists a
- *  user-dragged height per pane key for the window's lifetime, so this is only the start. */
+ *  user-dragged height per pane key for the window's lifetime. splitResizeHandler
+ *  mirrors dragged heights into the settings store and paneSizeOf seeds `size` from
+ *  it, so the heights survive app restarts too. */
 const SPLIT_LIST_SIZE = 320
 /** Smallest the list pane may be shrunk to while dragging the split divider. */
 const SPLIT_LIST_MIN_SIZE = 120
@@ -85,6 +87,8 @@ type PanelSettings = {
   scope?: LogScope
   branchFilter?: string
   expandedHash?: string
+  /** Driven split-pane heights, by pane key, in logical points. */
+  paneSizes?: Record<string, number>
 }
 
 const TABS: { id: Tab; label: string }[] = [
@@ -191,23 +195,59 @@ export default plugin.defineWindow((ctx) => {
     return record[directory] ?? {}
   }
 
-  /** Write this state's diff layout and branch filter into the store, keeping
-   *  every other directory's entry. Called after each user-facing settings
-   *  change and when a refresh clears a filter whose branch is gone. */
-  function persistSettings(state: State) {
+  /** Write a whole entry for one directory, keeping every other directory's. */
+  function writeSettings(directory: string, entry: PanelSettings) {
     const all = settings.Get()
     const record = all && typeof all === "object" ? all : {}
     const next: Record<string, PanelSettings> = {}
     const paths = Object.keys(record)
     for (let i = 0; i < paths.length; i++) {
       const path = paths[i]
-      if (path !== state.directory) next[path] = record[path]
+      if (path !== directory) next[path] = record[path]
     }
+    next[directory] = entry
+    settings.Set(next)
+  }
+
+  /** Persist the state's settings fields (layout, scope, filter, expanded
+   *  commit). Called after each user-facing change and when a refresh clears
+   *  a stale selection. Pane heights are owned by persistPaneSize and carried
+   *  over from the stored entry. */
+  function persistSettings(state: State) {
+    const current = storedSettings(state.directory)
     const entry: PanelSettings = { diffMode: state.diffMode, scope: state.scope }
     if (state.selectedBranch) entry.branchFilter = state.selectedBranch
     if (state.expandedHash) entry.expandedHash = state.expandedHash
-    next[state.directory] = entry
-    settings.Set(next)
+    if (current.paneSizes) entry.paneSizes = current.paneSizes
+    writeSettings(state.directory, entry)
+  }
+
+  /** Mirror one dragged split-pane height into the store, keeping the rest of
+   *  the entry. The host only keeps its own per-window copy, so without this
+   *  the heights would reset on app restart. */
+  function persistPaneSize(state: State, paneKey: string, size: number) {
+    const current = storedSettings(state.directory)
+    const sizes: Record<string, number> = {}
+    const stored = current.paneSizes
+    if (stored && typeof stored === "object") {
+      const keys = Object.keys(stored)
+      for (let i = 0; i < keys.length; i++) sizes[keys[i]] = stored[keys[i]]
+    }
+    sizes[paneKey] = size
+    writeSettings(state.directory, {
+      diffMode: current.diffMode,
+      scope: current.scope,
+      branchFilter: current.branchFilter,
+      expandedHash: current.expandedHash,
+      paneSizes: sizes,
+    })
+  }
+
+  /** The stored height for a split pane, or the default seed. */
+  function paneSizeOf(state: State, paneKey: string): number {
+    const sizes = storedSettings(state.directory).paneSizes
+    const size = sizes ? sizes[paneKey] : undefined
+    return typeof size === "number" && size > 0 ? size : SPLIT_LIST_SIZE
   }
   // The Diff service backs ui.diffView. Look it up lazily and defensively: if
   // this host build lacks it, the panel keeps working through the text
@@ -747,11 +787,15 @@ export default plugin.defineWindow((ctx) => {
 
   /** `ui.splitPane` onResize wiring. The host persists the dragged height per pane
    *  key, but only commits it in coarse ~32 pt buckets *while* a handler is attached
-   *  (without one, the size lands only on release). The handler just bumps: the
-   *  re-render reads the stored size back, so the panes follow the divider — and the
-   *  mid-drag re-render mounts the live height binding, making later pixels smooth. */
-  function splitResizeHandler(view, state) {
+   *  (without one, the size lands only on release) — and only for the window's
+   *  lifetime. The handler mirrors the size into the settings store (so the heights
+   *  survive app restarts) and bumps: the re-render reads the stored size back, so
+   *  the panes follow the divider — and the mid-drag re-render mounts the live height
+   *  binding, making later pixels smooth. */
+  function splitResizeHandler(view, state, paneKey) {
     return view.Handler((event) => {
+      const size = event.size
+      if (typeof size === "number" && size > 0) persistPaneSize(state, paneKey, size)
       bump(state)
     })
   }
@@ -1033,7 +1077,7 @@ export default plugin.defineWindow((ctx) => {
     if (diff) {
       nodes.push(
         ui.splitPane(
-          { key: "history-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
+          { key: "history-split", dir: "vertical", size: paneSizeOf(state, "history-split"), minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state, "history-split") },
           [
             list,
             ui.box(
@@ -1119,7 +1163,7 @@ export default plugin.defineWindow((ctx) => {
     if (pane.length > 0) {
       nodes.push(
         ui.splitPane(
-          { key: "changes-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
+          { key: "changes-split", dir: "vertical", size: paneSizeOf(state, "changes-split"), minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state, "changes-split") },
           [
             list,
             ui.box(
@@ -1344,7 +1388,7 @@ export default plugin.defineWindow((ctx) => {
     if (pane.length > 0) {
       nodes.push(
         ui.splitPane(
-          { key: "stash-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
+          { key: "stash-split", dir: "vertical", size: paneSizeOf(state, "stash-split"), minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state, "stash-split") },
           [
             list,
             ui.box(

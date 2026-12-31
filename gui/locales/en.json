@@ -13,7 +13,7 @@
   "help.stash.title": "Stash",
   "help.stash.body": "Your stash entries with selector, message and date. Click an entry for its stat and a colored patch preview. Stash management (apply, pop, drop) is out of scope — this tab is view-only by design.",
   "help.panes.title": "Resizable panes",
-  "help.panes.body": "Every list/diff split has a draggable divider. The height you drag to is remembered for this window and resets on restart.",
+  "help.panes.body": "Every list/diff split has a draggable divider. The height you drag to is remembered per repository and restored on the next start.",
   "help.privacy.title": "Privacy & security",
   "help.privacy.body": "Local only, by design: no network access, no credentials, no write operations. OpenCode enforces the capabilities a plugin declares at runtime — this plugin declares server-rpc only.",
   "help.limits.title": "Known limitations",
