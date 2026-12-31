@@ -75,7 +75,7 @@ const LANE_COLORS = [
   "#8b5cf6",
 ]
 
-type Tab = "history" | "changes" | "branches" | "stash"
+type Tab = "history" | "changes" | "branches" | "stash" | "help"
 type DiffMode = "unified" | "split"
 
 const TABS: { id: Tab; label: string }[] = [
@@ -83,12 +83,27 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "changes", label: "Changes" },
   { id: "branches", label: "Branches" },
   { id: "stash", label: "Stash" },
+  { id: "help", label: "Help" },
 ]
 
 const SCOPES: { id: LogScope; label: string }[] = [
   { id: "current", label: "HEAD" },
   { id: "local", label: "Local" },
   { id: "all", label: "All" },
+]
+
+// Help tab sections: [heading key, body key] pairs into the locale catalog
+// (gui/locales/en.json, the host's I18n format). A new language means a new
+// catalog file, not a code change — the builders stay untouched.
+const HELP_SECTIONS = [
+  ["help.header.title", "help.header.body"],
+  ["help.history.title", "help.history.body"],
+  ["help.changes.title", "help.changes.body"],
+  ["help.branches.title", "help.branches.body"],
+  ["help.stash.title", "help.stash.body"],
+  ["help.panes.title", "help.panes.body"],
+  ["help.privacy.title", "help.privacy.body"],
+  ["help.about.title", "help.about.body"],
 ]
 
 /** A changes-tab file, sectioned the way the fork sections it. */
@@ -143,6 +158,10 @@ interface State {
 export default plugin.defineWindow((ctx) => {
   const Layout = ctx.GetService("Layout")
   const Server = ctx.GetService("Server")
+  // The I18n service resolves message keys from locales/<id>.json in the
+  // interface language (en.json fallback, key itself last). The Help tab is
+  // its first user; migrating the remaining labels is a follow-up.
+  const I18n = ctx.GetService("I18n")
   // The Diff service backs ui.diffView. Look it up lazily and defensively: if
   // this host build lacks it, the panel keeps working through the text
   // fallback instead of failing the whole half at setup. Untyped on purpose —
@@ -690,7 +709,7 @@ export default plugin.defineWindow((ctx) => {
     const stashCount = state.overview?.stashes ?? 0
     const items = TABS.map((tab) => ({
       id: tab.id,
-      label: tab.label,
+      label: tab.id === "help" ? I18n.T("help.tab") : tab.label,
       badge:
         tab.id === "changes" && fileCount > 0
           ? String(fileCount)
@@ -1137,6 +1156,26 @@ export default plugin.defineWindow((ctx) => {
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
   }
 
+  function buildHelp(view, state): UiNode {
+    const nodes: UiNode[] = [
+      ui.text(I18n.T("help.title"), { size: 15, weight: "semibold" }),
+      ui.text(I18n.T("help.intro"), { size: 12, color: "text-weak", wrap: true }),
+    ]
+    for (const section of HELP_SECTIONS) {
+      nodes.push(
+        ui.text(I18n.T(section[0]), { size: 13, weight: "semibold" }),
+        ui.text(I18n.T(section[1]), { size: 12, color: "text-weak", wrap: true }),
+      )
+    }
+    // The help content outgrows small windows; scrollY lets the box scroll
+    // the overflow (the data tabs scroll through ui.virtualList instead).
+    return ui.col({ w: "full", grow: 1, gap: 0 }, [
+      ui.box({ key: "help-scroll", w: "full", grow: 1, scrollY: true }, [
+        ui.col({ w: "full", px: 12, py: 10, gap: 5 }, nodes),
+      ]),
+    ])
+  }
+
   function buildPanel(view, state): UiNode {
     const body =
       state.tab === "history"
@@ -1145,7 +1184,9 @@ export default plugin.defineWindow((ctx) => {
           ? buildChanges(view, state)
           : state.tab === "branches"
             ? buildBranches(view, state)
-            : buildStash(view, state)
+            : state.tab === "stash"
+              ? buildStash(view, state)
+              : buildHelp(view, state)
     return ui.col({ w: "full", grow: 1, gap: 0 }, [
       buildHeader(view, state),
       buildTabs(view, state),
