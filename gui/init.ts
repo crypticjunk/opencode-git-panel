@@ -1270,17 +1270,20 @@ export default plugin.defineWindow((ctx) => {
         ui.text(I18n.T(section[1]), { size: 14, color: "text-weak", wrap: true }),
       )
     }
-    // The help content outgrows small windows; scrollY lets the box scroll
-    // the overflow (the data tabs scroll through ui.virtualList instead).
-    // minH: 0 on every flex level of the chain (this column and the scroll
-    // box): a flex item's min-height defaults to auto = content height, so
-    // the box would grow past the panel — which clips (the host's panel-body
-    // sits at min_h(0) + soft clip) — instead of overflowing inside itself
-    // and scrolling. The same escape the badge rows use with minW: 0, and
-    // what the desktop's own scroll views do (connect-screen pairs scroll
-    // with min_h(0)).
+    // The help content outgrows small windows; scrollY lets the column
+    // scroll the overflow (the data tabs scroll through ui.virtualList instead).
+    // The scroll viewport must be a ui.col: ui.box builds a bare el (nodes.rs
+    // maps BOX to el, COL to col), not a flex column container — v1 kept the
+    // box and scrolling did not work (user-tested). This mirrors the media
+    // plugin's proven "media-list" viewport (col + grow + minH: 0 + scrollY).
+    // minH: 0 on every flex level: a flex item's min-height defaults to auto =
+    // content height, which would grow the viewport past the panel (the host's
+    // panel-body clips at min_h(0) + soft clip) instead of overflowing inside
+    // itself — the same escape the badge rows use with minW: 0, and what the
+    // desktop's own scroll views do (connect-screen pairs scroll with
+    // min_h(0)).
     return ui.col({ w: "full", grow: 1, gap: 0, minH: 0 }, [
-      ui.box({ key: "help-scroll", w: "full", grow: 1, scrollY: true, minH: 0 }, [
+      ui.col({ key: "help-scroll", w: "full", grow: 1, scrollY: true, minH: 0 }, [
         ui.col({ w: "full", px: 12, py: 10, gap: 5 }, nodes),
       ]),
     ])
