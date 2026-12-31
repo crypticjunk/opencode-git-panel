@@ -61,6 +61,10 @@ const ROW_RADIUS = 6
 const SPLIT_LIST_SIZE = 320
 /** Smallest the list pane may be shrunk to while dragging the split divider. */
 const SPLIT_LIST_MIN_SIZE = 120
+/** One blank line of vertical space in the Help tab, in logical points — roughly the
+ *  line height of size-14 body text. The user asked for blank-line spacing (2026-12-31):
+ *  one after the title, two after the intro, one between the sections. */
+const HELP_BLANK_LINE = 20
 /** Lane colours for the graph, cycled by lane index (the fork's palette). */
 const LANE_COLORS = [
   "#4f8cff",
@@ -1405,21 +1409,24 @@ export default plugin.defineWindow((ctx) => {
   }
 
   function buildHelp(view, state): UiNode {
+    // Spacing per the user's spec: a blank line after the title, two after the
+    // intro, one between sections. Margins instead of a uniform column gap, so a
+    // heading and its body stay tightly paired.
     const nodes: UiNode[] = [
-      ui.text(I18n.T("help.title"), { size: 18, weight: "semibold" }),
-      ui.text(I18n.T("help.intro"), { size: 14, color: "text-weak", wrap: true }),
+      ui.text(I18n.T("help.title"), { size: 18, weight: "semibold", mb: HELP_BLANK_LINE }),
+      ui.text(I18n.T("help.intro"), { size: 14, color: "text-weak", wrap: true, mb: HELP_BLANK_LINE * 2 }),
     ]
     for (const section of HELP_SECTIONS) {
       nodes.push(
         ui.text(I18n.T(section[0]), { size: 15, weight: "semibold" }),
-        ui.text(I18n.T(section[1]), { size: 14, color: "text-weak", wrap: true }),
+        ui.text(I18n.T(section[1]), { size: 14, color: "text-weak", wrap: true, mb: HELP_BLANK_LINE }),
       )
     }
     // The help content outgrows small windows; scrollY lets the box scroll
     // the overflow (the data tabs scroll through ui.virtualList instead).
     return ui.col({ w: "full", grow: 1, gap: 0 }, [
       ui.box({ key: "help-scroll", w: "full", grow: 1, scrollY: true }, [
-        ui.col({ w: "full", px: 12, py: 10, gap: 5 }, nodes),
+        ui.col({ w: "full", px: 12, py: 10, gap: 0 }, nodes),
       ]),
     ])
   }
