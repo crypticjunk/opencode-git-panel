@@ -76,6 +76,7 @@ const LANE_COLORS = [
 ]
 
 type Tab = "history" | "changes" | "branches" | "stash"
+type DiffMode = "unified" | "split"
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "history", label: "History" },
@@ -112,6 +113,7 @@ interface State {
   version: number
   tab: Tab
   scope: LogScope
+  diffMode: DiffMode
   error?: string
   overview?: Overview | null
   commits: Commit[]
@@ -177,6 +179,7 @@ export default plugin.defineWindow((ctx) => {
       version: 0,
       tab: "history",
       scope: "local",
+      diffMode: "unified",
       commits: [],
       graph: { rows: [], lanes: 1 },
       branches: [],
@@ -581,11 +584,11 @@ export default plugin.defineWindow((ctx) => {
   }
 
   /** A diff pane: native diffView for a built document, clipped text otherwise. */
-  function diffPane(key: string, doc: unknown, text: string | undefined): UiNode | null {
+  function diffPane(key: string, doc: unknown, text: string | undefined, mode: DiffMode): UiNode | null {
     if (doc) {
       // Grow inside the resizable split pane — the divider sets the visible height
       // and the host persists a dragged height per pane key.
-      return ui.diffView({ key, w: "full", grow: 1, diff: doc, mode: "unified" })
+      return ui.diffView({ key, w: "full", grow: 1, diff: doc, mode: mode })
     }
     if (!text) return null
     return ui.box(
@@ -647,6 +650,23 @@ export default plugin.defineWindow((ctx) => {
     return ui.col({ w: "full", gap: 6 }, [
       ui.row({ key: "header", w: "full", px: 12, pt: 10, pb: 6, gap: 8, align: "center" }, [
         ...chips,
+        ui.segmented({
+          key: "diff-mode",
+          items: [
+            { id: "unified", label: "Unified" },
+            { id: "split", label: "Split" },
+          ],
+          value: state.diffMode,
+          showLabels: true,
+          help: "Diff layout: unified or side-by-side",
+          helpSide: "top",
+          onChange: view.Handler((event) => {
+            const next = event.value as DiffMode | undefined
+            if (!next || next === state.diffMode) return
+            state.diffMode = next
+            bump(state)
+          }),
+        }),
         ui.button({
           key: "refresh",
           text: "Refresh",
@@ -843,7 +863,7 @@ export default plugin.defineWindow((ctx) => {
     // resizes it; onResize only bumps so the re-render reads back the height the
     // host persisted (see splitResizeHandler). Children are positional:
     // [list pane, diff pane] (the docs' { first, second } names the roles).
-    const diff = diffPane("commit-diff", state.commitDiffDoc, state.commitDiffText)
+    const diff = diffPane("commit-diff", state.commitDiffDoc, state.commitDiffText, state.diffMode)
     if (diff) {
       nodes.push(
         ui.splitPane(
@@ -928,7 +948,7 @@ export default plugin.defineWindow((ctx) => {
     const pane: UiNode[] = []
     if (state.fileDiffLoading) pane.push(ui.text("Loading diff…", { size: 11, color: "text-weak" }))
     if (state.fileDiffError) pane.push(ui.text(state.fileDiffError, { size: 11, color: "status-danger", wrap: true }))
-    const diff = diffPane("file-diff", state.fileDiffDoc, state.fileDiffText)
+    const diff = diffPane("file-diff", state.fileDiffDoc, state.fileDiffText, state.diffMode)
     if (diff) pane.push(diff)
     if (pane.length > 0) {
       nodes.push(
@@ -1095,7 +1115,7 @@ export default plugin.defineWindow((ctx) => {
     const preview = state.stashPreview
     if (preview) {
       if (preview.stat) pane.push(ui.text(preview.stat, { size: 11, color: "text-weak", mono: true, wrap: true }))
-      const diff = diffPane("stash-diff", state.stashDiffDoc, preview.patch)
+      const diff = diffPane("stash-diff", state.stashDiffDoc, preview.patch, state.diffMode)
       if (diff) pane.push(diff)
     }
     if (pane.length > 0) {
