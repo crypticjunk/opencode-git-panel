@@ -1272,8 +1272,15 @@ export default plugin.defineWindow((ctx) => {
     }
     // The help content outgrows small windows; scrollY lets the box scroll
     // the overflow (the data tabs scroll through ui.virtualList instead).
-    return ui.col({ w: "full", grow: 1, gap: 0 }, [
-      ui.box({ key: "help-scroll", w: "full", grow: 1, scrollY: true }, [
+    // minH: 0 on every flex level of the chain (this column and the scroll
+    // box): a flex item's min-height defaults to auto = content height, so
+    // the box would grow past the panel — which clips (the host's panel-body
+    // sits at min_h(0) + soft clip) — instead of overflowing inside itself
+    // and scrolling. The same escape the badge rows use with minW: 0, and
+    // what the desktop's own scroll views do (connect-screen pairs scroll
+    // with min_h(0)).
+    return ui.col({ w: "full", grow: 1, gap: 0, minH: 0 }, [
+      ui.box({ key: "help-scroll", w: "full", grow: 1, scrollY: true, minH: 0 }, [
         ui.col({ w: "full", px: 12, py: 10, gap: 5 }, nodes),
       ]),
     ])
@@ -1290,7 +1297,12 @@ export default plugin.defineWindow((ctx) => {
             : state.tab === "stash"
               ? buildStash(view, state)
               : buildHelp(view, state)
-    return ui.col({ w: "full", grow: 1, gap: 0 }, [
+    // minH: 0 — this root column is a flex item of the host's panel-body;
+    // without it the min-height:auto floor (= content height) would grow the
+    // body past the panel instead of handing the remainder to the scroll
+    // chain below. Data tabs are unaffected: their bodies are definite-sized
+    // widgets (virtualList / splitPane), not content-height columns.
+    return ui.col({ w: "full", grow: 1, gap: 0, minH: 0 }, [
       buildHeader(view, state),
       buildTabs(view, state),
       body,
