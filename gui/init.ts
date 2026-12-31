@@ -516,6 +516,14 @@ export default plugin.defineWindow((ctx) => {
     return ref.name
   }
 
+  // Compact badge label: cap long ref/branch/tag names so a row of badges can never
+  // sum wider than the row (the full name stays visible in the Branches tab / the
+  // expanded commit). Deterministic bound; complements `shrink: true` on the badges.
+  const BADGE_LABEL_MAX = 15
+  function capLabel(text: string, max: number): string {
+    return text.length > max ? text.slice(0, max - 1) + "…" : text
+  }
+
   function refVariant(ref: Ref): "neutral" | "accent" | "subtle" | "warning" | "danger" | "success" {
     if (ref.kind === "head" || ref.kind === "local") return "accent"
     if (ref.kind === "tag") return "warning"
@@ -692,7 +700,7 @@ export default plugin.defineWindow((ctx) => {
     const isUnpushed = state.unpushed?.unpushed.some((item) => item.hash === commit.hash) ?? false
 
     const badges: UiNode[] = commit.refs.map((ref) =>
-      ui.badge({ key: `${commit.hash}:${ref.kind}:${ref.name}`, text: refLabel(ref), variant: refVariant(ref), mono: true, shrink: true }),
+      ui.badge({ key: `${commit.hash}:${ref.kind}:${ref.name}`, text: capLabel(refLabel(ref), BADGE_LABEL_MAX), variant: refVariant(ref), mono: true, shrink: true }),
     )
     if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning", shrink: true }))
 
@@ -715,7 +723,7 @@ export default plugin.defineWindow((ctx) => {
         row ? graphCanvas(row, state.graph.lanes) : ui.box({ w: 20, h: GRAPH_ROW_HEIGHT }),
         ui.col({ w: "full", grow: 1, gap: 2 }, [
           ui.row({ key: `commit-line:${commit.hash}`, w: "full", gap: 6, align: "center" }, [
-            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", grow: 1, shrink: true, truncate: true }),
+            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", grow: 1, shrink: true, truncate: true, wrap: false }),
             ...badges,
           ]),
           ui.row({ key: `commit-meta:${commit.hash}`, w: "full", gap: 8 }, [
@@ -955,7 +963,7 @@ export default plugin.defineWindow((ctx) => {
       [
         ui.col({ w: "full", grow: 1, gap: 2 }, [
           ui.row({ key: `branch-line:${branch.name}`, w: "full", gap: 6, align: "center" }, [
-            ui.text(branch.name, { size: 12, weight: branch.current ? "semibold" : "medium", mono: true, shrink: true, truncate: true }),
+            ui.text(branch.name, { size: 12, weight: branch.current ? "semibold" : "medium", mono: true, shrink: true, truncate: true, wrap: false }),
             ...badges,
             branch.remote
               ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral", shrink: true })
