@@ -690,12 +690,12 @@ export default plugin.defineWindow((ctx) => {
         ui.segmented({
           key: "diff-mode",
           items: [
-            { id: "unified", label: "Unified" },
-            { id: "split", label: "Split" },
+            { id: "unified", label: I18n.T("diff.unified") },
+            { id: "split", label: I18n.T("diff.split") },
           ],
           value: state.diffMode,
           showLabels: true,
-          help: "Diff layout: unified or side-by-side",
+          help: I18n.T("diff.help"),
           helpSide: "top",
           onChange: view.Handler((event) => {
             const next = event.value as DiffMode | undefined
