@@ -55,10 +55,16 @@ const FILE_ROW_HEIGHT = 32
 const ROW_RADIUS = 6
 /** Initial height of the list pane in a resizable list/diff split, in logical points.
  *  `ui.splitPane` (contract 1.15) sizes its first pane from `size`; the host persists a
- *  user-dragged height per pane key for the window's lifetime, so this is only the start. */
+ *  user-dragged height per pane key for the window's lifetime. splitResizeHandler
+ *  mirrors dragged heights into the settings store and paneSizeOf seeds `size` from
+ *  it, so the heights survive app restarts too. */
 const SPLIT_LIST_SIZE = 320
 /** Smallest the list pane may be shrunk to while dragging the split divider. */
 const SPLIT_LIST_MIN_SIZE = 120
+/** One blank line of vertical space in the Help tab, in logical points — roughly the
+ *  line height of size-14 body text. The user asked for blank-line spacing (2026-12-31):
+ *  one after the title, two after the intro, one between the sections. */
+const HELP_BLANK_LINE = 20
 /** Lane colours for the graph, cycled by lane index (the fork's palette). */
 const LANE_COLORS = [
   "#4f8cff",
@@ -78,18 +84,29 @@ const LANE_COLORS = [
 type Tab = "history" | "changes" | "branches" | "stash" | "help"
 type DiffMode = "unified" | "split"
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "history", label: "History" },
-  { id: "changes", label: "Changes" },
-  { id: "branches", label: "Branches" },
-  { id: "stash", label: "Stash" },
-  { id: "help", label: "Help" },
+/** Persisted per-repository settings (the "settings" store), keyed by the
+ *  session's directory. All fields are optional: absent means "default". */
+type PanelSettings = {
+  diffMode?: DiffMode
+  scope?: LogScope
+  branchFilter?: string
+  expandedHash?: string
+  /** Driven split-pane heights, by pane key, in logical points. */
+  paneSizes?: Record<string, number>
+}
+
+const TABS: { id: Tab; labelKey: string }[] = [
+  { id: "history", labelKey: "tab.history" },
+  { id: "changes", labelKey: "tab.changes" },
+  { id: "branches", labelKey: "tab.branches" },
+  { id: "stash", labelKey: "tab.stash" },
+  { id: "help", labelKey: "tab.help" },
 ]
 
-const SCOPES: { id: LogScope; label: string }[] = [
-  { id: "current", label: "HEAD" },
-  { id: "local", label: "Local" },
-  { id: "all", label: "All" },
+const SCOPES: { id: LogScope; labelKey: string }[] = [
+  { id: "current", labelKey: "scope.head" },
+  { id: "local", labelKey: "scope.local" },
+  { id: "all", labelKey: "scope.all" },
 ]
 
 // Help tab sections: [heading key, body key] pairs into the locale catalog
@@ -165,6 +182,77 @@ export default plugin.defineWindow((ctx) => {
   // interface language (en.json fallback, key itself last). The Help tab is
   // its first user; migrating the remaining labels is a follow-up.
   const I18n = ctx.GetService("I18n")
+  // The Store service persists panel settings (diff layout, branch filter)
+  // for every window and session, keyed by repository directory — they
+  // survive app restarts. The value is plain data; a Set lands on disk
+  // within 250 ms. Changes made in one window are not applied live to
+  // another open panel; they are restored when a session's state is
+  // (re)created.
+  const Store = ctx.GetService("Store")
+  const settings = Store.Value("settings", {} as Record<string, PanelSettings>)
+
+  /** The stored settings for a directory; an empty object when none are
+   *  stored or the value was hand-edited into a non-object. */
+  function storedSettings(directory: string): PanelSettings {
+    const all = settings.Get()
+    const record = all && typeof all === "object" ? all : {}
+    return record[directory] ?? {}
+  }
+
+  /** Write a whole entry for one directory, keeping every other directory's. */
+  function writeSettings(directory: string, entry: PanelSettings) {
+    const all = settings.Get()
+    const record = all && typeof all === "object" ? all : {}
+    const next: Record<string, PanelSettings> = {}
+    const paths = Object.keys(record)
+    for (let i = 0; i < paths.length; i++) {
+      const path = paths[i]
+      if (path !== directory) next[path] = record[path]
+    }
+    next[directory] = entry
+    settings.Set(next)
+  }
+
+  /** Persist the state's settings fields (layout, scope, filter, expanded
+   *  commit). Called after each user-facing change and when a refresh clears
+   *  a stale selection. Pane heights are owned by persistPaneSize and carried
+   *  over from the stored entry. */
+  function persistSettings(state: State) {
+    const current = storedSettings(state.directory)
+    const entry: PanelSettings = { diffMode: state.diffMode, scope: state.scope }
+    if (state.selectedBranch) entry.branchFilter = state.selectedBranch
+    if (state.expandedHash) entry.expandedHash = state.expandedHash
+    if (current.paneSizes) entry.paneSizes = current.paneSizes
+    writeSettings(state.directory, entry)
+  }
+
+  /** Mirror one dragged split-pane height into the store, keeping the rest of
+   *  the entry. The host only keeps its own per-window copy, so without this
+   *  the heights would reset on app restart. */
+  function persistPaneSize(state: State, paneKey: string, size: number) {
+    const current = storedSettings(state.directory)
+    const sizes: Record<string, number> = {}
+    const stored = current.paneSizes
+    if (stored && typeof stored === "object") {
+      const keys = Object.keys(stored)
+      for (let i = 0; i < keys.length; i++) sizes[keys[i]] = stored[keys[i]]
+    }
+    sizes[paneKey] = size
+    writeSettings(state.directory, {
+      diffMode: current.diffMode,
+      scope: current.scope,
+      branchFilter: current.branchFilter,
+      expandedHash: current.expandedHash,
+      paneSizes: sizes,
+    })
+  }
+
+  /** The stored height for a split pane, or the default seed. */
+  function paneSizeOf(state: State, paneKey: string): number {
+    const sizes = storedSettings(state.directory).paneSizes
+    const size = sizes ? sizes[paneKey] : undefined
+    return typeof size === "number" && size > 0 ? size : SPLIT_LIST_SIZE
+  }
   // The Diff service backs ui.diffView. Look it up lazily and defensively: if
   // this host build lacks it, the panel keeps working through the text
   // fallback instead of failing the whole half at setup. Untyped on purpose —
@@ -191,6 +279,9 @@ export default plugin.defineWindow((ctx) => {
   // -----------------------------------------------------------------------
 
   function createState(sessionId: string, directory: string): State {
+    // Restore this repository's persisted settings; a stored value that is
+    // not a valid literal falls back to the default.
+    const stored = storedSettings(directory)
     return {
       sessionId,
       directory,
@@ -201,7 +292,10 @@ export default plugin.defineWindow((ctx) => {
       version: 0,
       tab: "history",
       scope: "local",
-      diffMode: "unified",
+      diffMode: stored.diffMode === "split" ? "split" : "unified",
+      scope: stored.scope === "current" || stored.scope === "all" ? stored.scope : "local",
+      selectedBranch: typeof stored.branchFilter === "string" ? stored.branchFilter : undefined,
+      expandedHash: typeof stored.expandedHash === "string" ? stored.expandedHash : undefined,
       commits: [],
       graph: { rows: [], lanes: 1 },
       branches: [],
@@ -290,9 +384,16 @@ export default plugin.defineWindow((ctx) => {
         state.unpushed = null
       } else {
         state.cwd = overview.root
-        const [commits, branches, tags, stashes, unpushed] = await Promise.all([
+        // Branches load first: the persisted branch filter must be checked
+        // against the branches that still exist before the log call uses it —
+        // git log on a deleted ref fails, which would fail the whole load.
+        const branches = await call<Branch[]>(state, "branches", { cwd: overview.root })
+        if (state.selectedBranch && !branches.some((branch) => branchRefOf(branch) === state.selectedBranch)) {
+          state.selectedBranch = undefined
+          persistSettings(state)
+        }
+        const [commits, tags, stashes, unpushed] = await Promise.all([
           call<Commit[]>(state, "log", { cwd: overview.root, scope: state.scope, limit: COMMIT_LIMIT, branch: state.selectedBranch }),
-          call<Branch[]>(state, "branches", { cwd: overview.root }),
           call<Tag[]>(state, "tags", { cwd: overview.root }),
           call<Stash[]>(state, "stashList", { cwd: overview.root }),
           call<Unpushed>(state, "unpushed", { cwd: overview.root }),
@@ -328,6 +429,13 @@ export default plugin.defineWindow((ctx) => {
         state.details = null
         setDiffDoc(state, "commitDiffDoc", undefined)
         state.commitDiffText = undefined
+        persistSettings(state)
+      }
+      // A commit restored from the persisted settings may be in the fresh log
+      // but its details and patch are not loaded yet; fetch them now (the
+      // reconciliation above already dropped a hash that fell out of the log).
+      if (state.expandedHash && !state.details && !state.detailsLoading) {
+        void expandCommit(state, state.expandedHash)
       }
       state.error = undefined
     } catch (error) {
@@ -383,6 +491,7 @@ export default plugin.defineWindow((ctx) => {
    *  pane; the commit list reloads right away so History is ready when opened. */
   function toggleBranchFilter(state: State, ref: string) {
     state.selectedBranch = state.selectedBranch === ref ? undefined : ref
+    persistSettings(state)
     bump(state)
     void reloadCommits(state)
   }
@@ -411,17 +520,26 @@ export default plugin.defineWindow((ctx) => {
   async function toggleCommit(state: State, hash: string) {
     if (state.expandedHash === hash) {
       state.expandedHash = undefined
+      persistSettings(state)
       setDiffDoc(state, "commitDiffDoc", undefined)
       state.commitDiffText = undefined
       bump(state)
       return
     }
+    await expandCommit(state, hash)
+  }
+
+  /** Expand a commit and load its details + patch. Shared by the click handler
+   *  and the post-refresh restore path (a persisted expandedHash whose details
+   *  are not loaded yet). */
+  async function expandCommit(state: State, hash: string) {
     state.expandedHash = hash
     state.details = null
     state.detailsLoading = true
     state.detailsError = undefined
     state.commitDiffText = undefined
     setDiffDoc(state, "commitDiffDoc", undefined)
+    persistSettings(state)
     bump(state)
     try {
       const cwd = cwdOf(state)
@@ -673,11 +791,15 @@ export default plugin.defineWindow((ctx) => {
 
   /** `ui.splitPane` onResize wiring. The host persists the dragged height per pane
    *  key, but only commits it in coarse ~32 pt buckets *while* a handler is attached
-   *  (without one, the size lands only on release). The handler just bumps: the
-   *  re-render reads the stored size back, so the panes follow the divider — and the
-   *  mid-drag re-render mounts the live height binding, making later pixels smooth. */
-  function splitResizeHandler(view, state) {
+   *  (without one, the size lands only on release) — and only for the window's
+   *  lifetime. The handler mirrors the size into the settings store (so the heights
+   *  survive app restarts) and bumps: the re-render reads the stored size back, so
+   *  the panes follow the divider — and the mid-drag re-render mounts the live height
+   *  binding, making later pixels smooth. */
+  function splitResizeHandler(view, state, paneKey) {
     return view.Handler((event) => {
+      const size = event.size
+      if (typeof size === "number" && size > 0) persistPaneSize(state, paneKey, size)
       bump(state)
     })
   }
@@ -688,7 +810,7 @@ export default plugin.defineWindow((ctx) => {
     if (overview) {
       chips.push(
         ui.text(overview.name, { size: 13, weight: "semibold", grow: 1, truncate: true }),
-        ui.badge({ key: "branch", text: overview.branch ?? "(detached)", variant: overview.branch ? "accent" : "warning", mono: true }),
+        ui.badge({ key: "branch", text: overview.branch ?? I18n.T("badge.detached"), variant: overview.branch ? "accent" : "warning", mono: true }),
       )
       if (overview.ahead > 0 || overview.behind > 0) {
         chips.push(
@@ -704,7 +826,7 @@ export default plugin.defineWindow((ctx) => {
         chips.push(ui.badge({ key: "operation", text: overview.operation, variant: "danger" }))
       }
       if (overview.stashes > 0) {
-        chips.push(ui.badge({ key: "stashes", text: `${overview.stashes} stash`, variant: "subtle" }))
+        chips.push(ui.badge({ key: "stashes", text: I18n.T("stash.count", { count: overview.stashes }), variant: "subtle" }))
       }
     } else {
       chips.push(ui.text(state.directory || "No directory", { size: 13, weight: "semibold", grow: 1, truncate: true }))
@@ -715,23 +837,24 @@ export default plugin.defineWindow((ctx) => {
         ui.segmented({
           key: "diff-mode",
           items: [
-            { id: "unified", label: "Unified" },
-            { id: "split", label: "Split" },
+            { id: "unified", label: I18n.T("diff.unified") },
+            { id: "split", label: I18n.T("diff.split") },
           ],
           value: state.diffMode,
           showLabels: true,
-          help: "Diff layout: unified or side-by-side",
+          help: I18n.T("diff.help"),
           helpSide: "top",
           onChange: view.Handler((event) => {
             const next = event.value as DiffMode | undefined
             if (!next || next === state.diffMode) return
             state.diffMode = next
+            persistSettings(state)
             bump(state)
           }),
         }),
         ui.button({
           key: "refresh",
-          text: "Refresh",
+          text: I18n.T("action.refresh"),
           size: "small",
           disabled: state.refreshing || state.loading,
           onPress: view.Handler(() => {
@@ -752,7 +875,7 @@ export default plugin.defineWindow((ctx) => {
     const stashCount = state.overview?.stashes ?? 0
     const items = TABS.map((tab) => ({
       id: tab.id,
-      label: tab.id === "help" ? I18n.T("help.tab") : tab.label,
+      label: I18n.T(tab.labelKey),
       badge:
         tab.id === "changes" && fileCount > 0
           ? String(fileCount)
@@ -801,7 +924,7 @@ export default plugin.defineWindow((ctx) => {
         helpSide: "top",
       })
     })
-    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning", shrink: false }))
+    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: I18n.T("badge.unpushed"), variant: "warning", shrink: false }))
 
     const main = ui.row(
       {
@@ -843,7 +966,7 @@ export default plugin.defineWindow((ctx) => {
     const children: UiNode[] = [main]
     const block: UiNode[] = []
     if (state.detailsLoading) {
-      block.push(ui.text("Loading commit…", { size: 11, color: "text-weak" }))
+      block.push(ui.text(I18n.T("history.loadingCommit"), { size: 11, color: "text-weak" }))
     } else if (state.detailsError) {
       block.push(ui.text(state.detailsError, { size: 11, color: "status-danger", wrap: true }))
     } else if (details) {
@@ -877,15 +1000,15 @@ export default plugin.defineWindow((ctx) => {
           ? ui.row({ key: "branch-filter", gap: 8, align: "center" }, [
               ui.badge({
                 key: "branch-filter-badge",
-                text: `Branch: ${filterRef.replace(/^refs\/(heads|remotes)\//, "")}`,
+                text: I18n.T("history.filterBadge", { name: filterRef.replace(/^refs\/(heads|remotes)\//, "") }),
                 variant: "accent",
                 mono: true,
-                help: `History is limited to commits reachable from ${filterRef}`,
+                help: I18n.T("history.filterHelp", { ref: filterRef }),
                 helpSide: "top",
               }),
               ui.button({
                 key: "branch-filter-clear",
-                text: "Clear",
+                text: I18n.T("action.clear"),
                 size: "small",
                 onPress: view.Handler(() => {
                   toggleBranchFilter(state, filterRef)
@@ -894,42 +1017,43 @@ export default plugin.defineWindow((ctx) => {
             ])
           : ui.segmented({
               key: "scope",
-              items: SCOPES.map((scope) => ({ id: scope.id, label: scope.label })),
+              items: SCOPES.map((scope) => ({ id: scope.id, label: I18n.T(scope.labelKey) })),
               value: state.scope,
               showLabels: true,
               onChange: view.Handler((event) => {
                 const next = event.value as LogScope | undefined
                 if (!next || next === state.scope || state.refreshing) return
                 state.scope = next
+                persistSettings(state)
                 void reloadCommits(state)
               }),
             }),
         unpushed
           ? ui.text(
               unpushed.ahead > 0
-                ? `${unpushed.ahead} ahead of ${unpushed.base ?? "the base"}`
-                : `up to date with ${unpushed.base ?? "the base"}`,
+                ? I18n.T("history.ahead", { count: unpushed.ahead, base: unpushed.base ?? I18n.T("history.theBase") })
+                : I18n.T("history.upToDate", { base: unpushed.base ?? I18n.T("history.theBase") }),
               { size: 11, color: unpushed.ahead > 0 ? "status-warning" : "text-weaker", grow: 1, truncate: true },
             )
           : null,
       ].filter(Boolean) as UiNode[]),
     ]
     if (state.overview === null) {
-      nodes.push(messageBox("Not a git repository. Open a session in a git repository to see its history."))
+      nodes.push(messageBox(I18n.T("history.notRepo")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     if (state.loading && state.commits.length === 0) {
-      nodes.push(messageBox("Loading history…"))
+      nodes.push(messageBox(I18n.T("history.loading")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     if (state.commits.length === 0) {
       nodes.push(
         messageBox(
           filterRef
-            ? "No commits reachable from this branch."
+            ? I18n.T("history.emptyBranch")
             : state.overview?.head
-              ? "No commits in this scope."
-              : "No commits yet.",
+              ? I18n.T("history.emptyScope")
+              : I18n.T("history.emptyNew"),
         ),
       )
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
@@ -957,7 +1081,7 @@ export default plugin.defineWindow((ctx) => {
     if (diff) {
       nodes.push(
         ui.splitPane(
-          { key: "history-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
+          { key: "history-split", dir: "vertical", size: paneSizeOf(state, "history-split"), minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state, "history-split") },
           [
             list,
             ui.box(
@@ -998,7 +1122,7 @@ export default plugin.defineWindow((ctx) => {
         ui.badge({ key: `file-status:${entry.key}`, text: letter, variant: statusVariant(letter), mono: true }),
         ui.text(entry.file.path, { size: 12, grow: 1, truncate: true }),
         entry.file.origPath
-          ? ui.text(`from ${entry.file.origPath}`, { size: 10, color: "text-weaker", truncate: true })
+          ? ui.text(I18n.T("file.from", { path: entry.file.origPath }), { size: 10, color: "text-weaker", truncate: true })
           : null,
       ].filter(Boolean) as UiNode[],
     )
@@ -1007,22 +1131,22 @@ export default plugin.defineWindow((ctx) => {
   function buildChanges(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
-      nodes.push(messageBox("Not a git repository."))
+      nodes.push(messageBox(I18n.T("common.notRepo")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     const overview = state.overview
     if (overview) {
       const facts: UiNode[] = []
-      if (overview.upstream) facts.push(ui.text(`tracks ${overview.upstream}`, { size: 11, color: "text-weak" }))
-      if (overview.defaultBranch) facts.push(ui.text(`default: ${overview.defaultBranch}`, { size: 11, color: "text-weaker" }))
+      if (overview.upstream) facts.push(ui.text(I18n.T("changes.tracks", { name: overview.upstream }), { size: 11, color: "text-weak" }))
+      if (overview.defaultBranch) facts.push(ui.text(I18n.T("changes.default", { name: overview.defaultBranch }), { size: 11, color: "text-weaker" }))
       nodes.push(
-        ui.row({ key: "changes-meta", w: "full", px: 12, pb: 6, gap: 10 }, facts.length > 0 ? facts : [ui.text("clean checkout", { size: 11, color: "text-weaker" })]),
+        ui.row({ key: "changes-meta", w: "full", px: 12, pb: 6, gap: 10 }, facts.length > 0 ? facts : [ui.text(I18n.T("changes.cleanCheckout"), { size: 11, color: "text-weaker" })]),
       )
     }
     const entries = fileEntries(state)
     const list: UiNode =
       entries.length === 0
-        ? messageBox(state.loading ? "Loading changes…" : "Working tree clean — nothing to show.")
+        ? messageBox(state.loading ? I18n.T("changes.loading") : I18n.T("changes.clean"))
         : ui.virtualList({
             key: "files",
             w: "full",
@@ -1036,14 +1160,14 @@ export default plugin.defineWindow((ctx) => {
     // Diff pane for the selected file, below the list in a resizable split (the
     // divider is its top edge; the host persists a dragged height per pane key).
     const pane: UiNode[] = []
-    if (state.fileDiffLoading) pane.push(ui.text("Loading diff…", { size: 11, color: "text-weak" }))
+    if (state.fileDiffLoading) pane.push(ui.text(I18n.T("changes.loadingDiff"), { size: 11, color: "text-weak" }))
     if (state.fileDiffError) pane.push(ui.text(state.fileDiffError, { size: 11, color: "status-danger", wrap: true }))
     const diff = diffPane("file-diff", state.fileDiffDoc, state.fileDiffText, state.diffMode)
     if (diff) pane.push(diff)
     if (pane.length > 0) {
       nodes.push(
         ui.splitPane(
-          { key: "changes-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
+          { key: "changes-split", dir: "vertical", size: paneSizeOf(state, "changes-split"), minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state, "changes-split") },
           [
             list,
             ui.box(
@@ -1064,8 +1188,8 @@ export default plugin.defineWindow((ctx) => {
     if (!branch) return ui.box({})
     const selected = state.selectedBranch === branchRefOf(branch)
     const badges: UiNode[] = []
-    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: "current", variant: "accent", shrink: false }))
-    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: "gone", variant: "warning", shrink: false }))
+    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: I18n.T("badge.current"), variant: "accent", shrink: false }))
+    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: I18n.T("badge.gone"), variant: "warning", shrink: false }))
     if (branch.ahead > 0 || branch.behind > 0) {
       badges.push(
         ui.badge({
@@ -1109,13 +1233,13 @@ export default plugin.defineWindow((ctx) => {
             }),
             ...badges,
             branch.remote
-              ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral", shrink: false })
+              ? ui.badge({ key: `branch:${branch.name}:remote`, text: I18n.T("badge.remote"), variant: "neutral", shrink: false })
               : null,
           ].filter(Boolean) as UiNode[]),
           ui.row({ key: `branch-meta:${branch.name}`, w: "full", gap: 8 }, [
             ui.text(branch.sha, { size: 10, color: "text-weaker", mono: true }),
             ui.text(relativeDate(branch.date), { size: 10, color: "text-weaker" }),
-            ui.text(branch.upstream ? `→ ${branch.upstream}` : "no upstream", { size: 10, color: "text-weaker", truncate: true }),
+            ui.text(branch.upstream ? I18n.T("branch.tracks", { name: branch.upstream }) : I18n.T("branch.noUpstream"), { size: 10, color: "text-weaker", truncate: true }),
           ]),
         ]),
       ],
@@ -1125,11 +1249,11 @@ export default plugin.defineWindow((ctx) => {
   function buildBranches(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
-      nodes.push(messageBox("Not a git repository."))
+      nodes.push(messageBox(I18n.T("common.notRepo")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     if (state.branches.length === 0) {
-      nodes.push(messageBox("No branches found."))
+      nodes.push(messageBox(I18n.T("branches.empty")))
     } else {
       nodes.push(
         ui.virtualList({
@@ -1170,7 +1294,7 @@ export default plugin.defineWindow((ctx) => {
                   shrink: false,
                 }),
                 selectedBranch.current
-                  ? ui.badge({ key: "branch-details-current", text: "current", variant: "accent", shrink: false })
+                  ? ui.badge({ key: "branch-details-current", text: I18n.T("badge.current"), variant: "accent", shrink: false })
                   : null,
               ].filter(Boolean) as UiNode[]),
               ui.text(`${selectedBranch.sha.slice(0, 7)} ${selectedBranch.subject}`, {
@@ -1182,12 +1306,12 @@ export default plugin.defineWindow((ctx) => {
               ui.text(
                 [
                   formatDate(selectedBranch.date),
-                  selectedBranch.upstream ? `upstream ${selectedBranch.upstream}` : "no upstream",
+                  selectedBranch.upstream ? I18n.T("branch.upstream", { name: selectedBranch.upstream }) : I18n.T("branch.noUpstream"),
                   selectedBranch.gone
-                    ? "upstream gone"
+                    ? I18n.T("branch.upstreamGone")
                     : selectedBranch.ahead > 0 || selectedBranch.behind > 0
                       ? `↑${selectedBranch.ahead} ↓${selectedBranch.behind}`
-                      : "up to date",
+                      : I18n.T("branch.upToDate"),
                 ].join(" · "),
                 { size: 11, color: "text-weaker", wrap: true },
               ),
@@ -1201,7 +1325,7 @@ export default plugin.defineWindow((ctx) => {
         ui.col(
           { key: "tags", w: "full", gap: 2, px: 12, py: 8 },
           [
-            ui.text(`Tags (${state.tags.length})`, { size: 11, weight: "semibold", color: "text-weak" }),
+            ui.text(I18n.T("branches.tags", { count: state.tags.length }), { size: 11, weight: "semibold", color: "text-weak" }),
             ...state.tags.map((tag) =>
               ui.row({ key: `tag:${tag.name}`, w: "full", gap: 8, align: "center" }, [
                 ui.badge({ key: `tag:${tag.name}:badge`, text: tag.name, variant: "warning", mono: true }),
@@ -1220,12 +1344,12 @@ export default plugin.defineWindow((ctx) => {
   function buildStash(view, state): UiNode {
     const nodes: UiNode[] = []
     if (state.overview === null) {
-      nodes.push(messageBox("Not a git repository."))
+      nodes.push(messageBox(I18n.T("common.notRepo")))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     let list: UiNode
     if (state.stashes.length === 0) {
-      list = messageBox("No stashes. Stash management is out of scope — this tab is view-only.")
+      list = messageBox(I18n.T("stash.empty"))
     } else {
       list = ui.col(
         { key: "stash-list", w: "full", gap: 4, px: 10, py: 8 },
@@ -1257,7 +1381,7 @@ export default plugin.defineWindow((ctx) => {
       )
     }
     const pane: UiNode[] = []
-    if (state.stashPreviewLoading) pane.push(ui.text("Loading stash…", { size: 11, color: "text-weak" }))
+    if (state.stashPreviewLoading) pane.push(ui.text(I18n.T("stash.loadingPreview"), { size: 11, color: "text-weak" }))
     if (state.stashPreviewError) pane.push(ui.text(state.stashPreviewError, { size: 11, color: "status-danger", wrap: true }))
     const preview = state.stashPreview
     if (preview) {
@@ -1268,7 +1392,7 @@ export default plugin.defineWindow((ctx) => {
     if (pane.length > 0) {
       nodes.push(
         ui.splitPane(
-          { key: "stash-split", dir: "vertical", size: SPLIT_LIST_SIZE, minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state) },
+          { key: "stash-split", dir: "vertical", size: paneSizeOf(state, "stash-split"), minSize: SPLIT_LIST_MIN_SIZE, onResize: splitResizeHandler(view, state, "stash-split") },
           [
             list,
             ui.box(
@@ -1285,21 +1409,24 @@ export default plugin.defineWindow((ctx) => {
   }
 
   function buildHelp(view, state): UiNode {
+    // Spacing per the user's spec: a blank line after the title, two after the
+    // intro, one between sections. Margins instead of a uniform column gap, so a
+    // heading and its body stay tightly paired.
     const nodes: UiNode[] = [
-      ui.text(I18n.T("help.title"), { size: 18, weight: "semibold" }),
-      ui.text(I18n.T("help.intro"), { size: 14, color: "text-weak", wrap: true }),
+      ui.text(I18n.T("help.title"), { size: 18, weight: "semibold", mb: HELP_BLANK_LINE }),
+      ui.text(I18n.T("help.intro"), { size: 14, color: "text-weak", wrap: true, mb: HELP_BLANK_LINE * 2 }),
     ]
     for (const section of HELP_SECTIONS) {
       nodes.push(
         ui.text(I18n.T(section[0]), { size: 15, weight: "semibold" }),
-        ui.text(I18n.T(section[1]), { size: 14, color: "text-weak", wrap: true }),
+        ui.text(I18n.T(section[1]), { size: 14, color: "text-weak", wrap: true, mb: HELP_BLANK_LINE }),
       )
     }
     // The help content outgrows small windows; scrollY lets the box scroll
     // the overflow (the data tabs scroll through ui.virtualList instead).
     return ui.col({ w: "full", grow: 1, gap: 0 }, [
       ui.box({ key: "help-scroll", w: "full", grow: 1, scrollY: true }, [
-        ui.col({ w: "full", px: 12, py: 10, gap: 5 }, nodes),
+        ui.col({ w: "full", px: 12, py: 10, gap: 0 }, nodes),
       ]),
     ])
   }
@@ -1328,14 +1455,14 @@ export default plugin.defineWindow((ctx) => {
 
   ctx.AddCommand({
     id: "toggle",
-    title: "Git Panel: Toggle panel",
+    title: I18n.T("command.toggle"),
     run: () => Layout.TogglePanel("main"),
   })
 
   ctx.AddPanel({
     id: "main",
-    title: "Git Panel",
-    description: "Local, read-only git overview: history, changes, branches, stash.",
+    title: I18n.T("app.title"),
+    description: I18n.T("app.description"),
     wide: true,
     onFocus: (props: PanelProps) => {
       const state = stateFor(props)
