@@ -103,6 +103,7 @@ const HELP_SECTIONS = [
   ["help.stash.title", "help.stash.body"],
   ["help.panes.title", "help.panes.body"],
   ["help.privacy.title", "help.privacy.body"],
+  ["help.limits.title", "help.limits.body"],
   ["help.about.title", "help.about.body"],
 ]
 
