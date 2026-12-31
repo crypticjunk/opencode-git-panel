@@ -972,7 +972,15 @@ export default plugin.defineWindow((ctx) => {
       [
         ui.col({ w: "full", grow: 1, gap: 2 }, [
           ui.row({ key: `branch-line:${branch.name}`, w: "full", gap: 6, align: "center" }, [
-            ui.text(branch.name, { size: 12, weight: branch.current ? "semibold" : "medium", mono: true, shrink: true, truncate: true, wrap: false }),
+            ui.text(branch.name, {
+              size: 12,
+              weight: branch.current ? "semibold" : "medium",
+              mono: true,
+              shrink: true,
+              truncate: true,
+              wrap: false,
+              help: branch.name,
+            }),
             ui.spacer({ grow: 1 }),
             ...badges,
             branch.remote
