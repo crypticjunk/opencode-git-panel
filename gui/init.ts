@@ -304,6 +304,31 @@ export default plugin.defineWindow((ctx) => {
         state.stashes = stashes
         state.unpushed = unpushed
       }
+      // Reconcile the open selections with the fresh data: a file that left the
+      // changeset (committed, stashed or deleted), a stash that no longer exists
+      // and a commit that fell out of the log (rebase, amend) must not keep their
+      // panes open. The file selection key is `${section}:${path}`; the section
+      // may have moved, so match on the path alone.
+      const files = overview?.files ?? []
+      if (state.selectedFile) {
+        const selectedPath = state.selectedFile.slice(state.selectedFile.indexOf(":") + 1)
+        if (!files.some((file) => file.path === selectedPath)) {
+          state.selectedFile = undefined
+          state.fileDiffText = undefined
+          setDiffDoc(state, "fileDiffDoc", undefined)
+        }
+      }
+      if (state.selectedStash && !state.stashes.some((stash) => stash.selector === state.selectedStash)) {
+        state.selectedStash = undefined
+        state.stashPreview = null
+        setDiffDoc(state, "stashDiffDoc", undefined)
+      }
+      if (state.expandedHash && !state.commits.some((commit) => commit.hash === state.expandedHash)) {
+        state.expandedHash = undefined
+        state.details = null
+        setDiffDoc(state, "commitDiffDoc", undefined)
+        state.commitDiffText = undefined
+      }
       state.error = undefined
     } catch (error) {
       state.error = error instanceof Error ? error.message : String(error)
