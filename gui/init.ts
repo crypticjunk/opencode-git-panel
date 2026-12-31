@@ -699,10 +699,18 @@ export default plugin.defineWindow((ctx) => {
     const expanded = state.expandedHash === commit.hash
     const isUnpushed = state.unpushed?.unpushed.some((item) => item.hash === commit.hash) ?? false
 
-    const badges: UiNode[] = commit.refs.map((ref) =>
-      ui.badge({ key: `${commit.hash}:${ref.kind}:${ref.name}`, text: capLabel(refLabel(ref), BADGE_LABEL_MAX), variant: refVariant(ref), mono: true, shrink: true }),
-    )
-    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning", shrink: true }))
+    const badges: UiNode[] = commit.refs.map((ref) => {
+      const full = refLabel(ref)
+      return ui.badge({
+        key: `${commit.hash}:${ref.kind}:${ref.name}`,
+        text: capLabel(full, BADGE_LABEL_MAX),
+        variant: refVariant(ref),
+        mono: true,
+        shrink: false,
+        help: full.length > BADGE_LABEL_MAX ? full : undefined,
+      })
+    })
+    if (isUnpushed) badges.push(ui.badge({ key: `${commit.hash}:unpushed`, text: "unpushed", variant: "warning", shrink: false }))
 
     const main = ui.row(
       {
@@ -723,7 +731,8 @@ export default plugin.defineWindow((ctx) => {
         row ? graphCanvas(row, state.graph.lanes) : ui.box({ w: 20, h: GRAPH_ROW_HEIGHT }),
         ui.col({ w: "full", grow: 1, gap: 2 }, [
           ui.row({ key: `commit-line:${commit.hash}`, w: "full", gap: 6, align: "center" }, [
-            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", grow: 1, shrink: true, truncate: true, wrap: false }),
+            ui.text(commit.subject, { size: 12, weight: expanded ? "semibold" : "medium", shrink: true, truncate: true, wrap: false }),
+            ui.spacer({ grow: 1 }),
             ...badges,
           ]),
           ui.row({ key: `commit-meta:${commit.hash}`, w: "full", gap: 8 }, [
@@ -936,8 +945,8 @@ export default plugin.defineWindow((ctx) => {
     const branch = state.branches[index]
     if (!branch) return ui.box({})
     const badges: UiNode[] = []
-    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: "current", variant: "accent", shrink: true }))
-    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: "gone", variant: "warning", shrink: true }))
+    if (branch.current) badges.push(ui.badge({ key: `branch:${branch.name}:current`, text: "current", variant: "accent", shrink: false }))
+    if (branch.gone) badges.push(ui.badge({ key: `branch:${branch.name}:gone`, text: "gone", variant: "warning", shrink: false }))
     if (branch.ahead > 0 || branch.behind > 0) {
       badges.push(
         ui.badge({
@@ -945,7 +954,7 @@ export default plugin.defineWindow((ctx) => {
           text: `↑${branch.ahead} ↓${branch.behind}`,
           variant: branch.behind > 0 ? "warning" : "subtle",
           mono: true,
-          shrink: true,
+          shrink: false,
         }),
       )
     }
@@ -964,9 +973,10 @@ export default plugin.defineWindow((ctx) => {
         ui.col({ w: "full", grow: 1, gap: 2 }, [
           ui.row({ key: `branch-line:${branch.name}`, w: "full", gap: 6, align: "center" }, [
             ui.text(branch.name, { size: 12, weight: branch.current ? "semibold" : "medium", mono: true, shrink: true, truncate: true, wrap: false }),
+            ui.spacer({ grow: 1 }),
             ...badges,
             branch.remote
-              ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral", shrink: true })
+              ? ui.badge({ key: `branch:${branch.name}:remote`, text: "remote", variant: "neutral", shrink: false })
               : null,
           ].filter(Boolean) as UiNode[]),
           ui.row({ key: `branch-meta:${branch.name}`, w: "full", gap: 8 }, [
