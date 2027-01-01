@@ -22,6 +22,11 @@ concurrency:
 jobs:
   mirror:
     name: Mirror
+    # Dependabot-branch pushes carry no secrets (GitHub does not pass them to
+    # bot-triggered runs), so the mirror would always fail on an empty
+    # CODEBERG_TOKEN. Dependabot branches are transient and never need
+    # mirroring — skip the run entirely instead of producing a red X.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
