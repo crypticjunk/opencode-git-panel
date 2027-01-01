@@ -51,6 +51,8 @@ const COMMIT_ROW_HEIGHT = 52
 const BRANCH_ROW_HEIGHT = 44
 /** Estimated height of a file row, for virtualList. */
 const FILE_ROW_HEIGHT = 32
+/** Estimated height of a stash row, for virtualList. */
+const STASH_ROW_HEIGHT = 36
 /** Corner radius used on rows and panes. */
 const ROW_RADIUS = 6
 /** Initial height of the list pane in a resizable list/diff split, in logical points.
@@ -298,7 +300,6 @@ export default plugin.defineWindow((ctx) => {
       loadedAt: 0,
       version: 0,
       tab: "history",
-      scope: "local",
       diffMode: stored.diffMode === "split" ? "split" : "unified",
       scope: stored.scope === "current" || stored.scope === "all" ? stored.scope : "local",
       selectedBranch: typeof stored.branchFilter === "string" ? stored.branchFilter : undefined,
@@ -634,13 +635,11 @@ export default plugin.defineWindow((ctx) => {
     if (!overview) return []
     const out: FileEntry[] = []
     for (const file of overview.files) {
-      const section: Section = file.conflicted
-        ? "conflict"
-        : file.untracked
-          ? "untracked"
-          : file.index !== "."
-            ? "staged"
-            : "unstaged"
+      let section: Section
+      if (file.conflicted) section = "conflict"
+      else if (file.untracked) section = "untracked"
+      else if (file.index !== ".") section = "staged"
+      else section = "unstaged"
       out.push({ key: `${section}:${file.path}`, file, staged: section === "staged", section })
     }
     const order: Record<Section, number> = { conflict: 0, untracked: 1, staged: 2, unstaged: 3 }
@@ -794,28 +793,44 @@ export default plugin.defineWindow((ctx) => {
     return branch.remote ? `refs/remotes/${branch.name}` : `refs/heads/${branch.name}`
   }
 
+  /** Upstream state of a branch: gone, the ahead/behind counts, or up to date. */
+  function trackingSummary(branch: Branch): string {
+    if (branch.gone) return I18n.T("branch.upstreamGone")
+    if (branch.ahead > 0 || branch.behind > 0) return `↑${branch.ahead} ↓${branch.behind}`
+    return I18n.T("branch.upToDate")
+  }
+
   function formatDate(seconds: number): string {
     return new Date(seconds * 1000).toLocaleString()
   }
 
   function relativeDate(seconds: number): string {
     const diff = Date.now() / 1000 - seconds
-    if (diff < 60) return "just now"
+    if (diff < 60) return I18n.T("time.justNow")
     const minutes = Math.floor(diff / 60)
-    if (minutes < 60) return `${minutes}m ago`
+    if (minutes < 60) return I18n.T("time.minutesAgo", { count: minutes })
     const hours = Math.floor(minutes / 60)
-    if (hours < 24) return `${hours}h ago`
+    if (hours < 24) return I18n.T("time.hoursAgo", { count: hours })
     const days = Math.floor(hours / 24)
-    if (days < 30) return `${days}d ago`
+    if (days < 30) return I18n.T("time.daysAgo", { count: days })
     const months = Math.floor(days / 30)
-    if (months < 12) return `${months}mo ago`
-    return `${Math.floor(months / 12)}y ago`
+    if (months < 12) return I18n.T("time.monthsAgo", { count: months })
+    return I18n.T("time.yearsAgo", { count: Math.floor(months / 12) })
+  }
+
+  /** Stash and tag entries carry ISO-strict dates (%cI) while commits and
+   *  branches carry unix seconds; the lists show every date relative, so the
+   *  ISO strings are converted here. An unparseable date falls back to the
+   *  raw string instead of a "NaN ago". */
+  function relativeIsoDate(iso: string): string {
+    const seconds = Date.parse(iso) / 1000
+    return Number.isFinite(seconds) ? relativeDate(seconds) : iso
   }
 
   function clipDiff(text: string): string {
     const lines = text.split(/\r?\n/)
     if (lines.length <= DIFF_PREVIEW_LINES) return text
-    return `${lines.slice(0, DIFF_PREVIEW_LINES).join("\n")}\n… showing ${DIFF_PREVIEW_LINES} of ${lines.length} lines`
+    return `${lines.slice(0, DIFF_PREVIEW_LINES).join("\n")}\n${I18n.T("diff.clipped", { shown: DIFF_PREVIEW_LINES, total: lines.length })}`
   }
 
   function messageBox(message: string, extra: UiNode[] = []): UiNode {
@@ -891,7 +906,7 @@ export default plugin.defineWindow((ctx) => {
         chips.push(ui.badge({ key: "stashes", text: I18n.T("stash.count", { count: overview.stashes }), variant: "subtle" }))
       }
     } else {
-      chips.push(ui.text(state.directory || "No directory", { size: 13, weight: "semibold", grow: 1, truncate: true }))
+      chips.push(ui.text(state.directory || I18n.T("header.noDirectory"), { size: 13, weight: "semibold", grow: 1, truncate: true }))
     }
     return ui.col({ w: "full", gap: 6 }, [
       ui.row({ key: "header", w: "full", px: 12, pt: 10, pb: 6, gap: 8, align: "center" }, [
@@ -932,18 +947,20 @@ export default plugin.defineWindow((ctx) => {
     ].filter(Boolean) as UiNode[])
   }
 
+  /** The tab badge: the file count on Changes, the stash count on Stash. */
+  function tabBadge(tabId: Tab, fileCount: number, stashCount: number): string | undefined {
+    if (tabId === "changes" && fileCount > 0) return String(fileCount)
+    if (tabId === "stash" && stashCount > 0) return String(stashCount)
+    return undefined
+  }
+
   function buildTabs(view, state): UiNode {
     const fileCount = state.overview?.files?.length ?? 0
     const stashCount = state.overview?.stashes ?? 0
     const items = TABS.map((tab) => ({
       id: tab.id,
       label: I18n.T(tab.labelKey),
-      badge:
-        tab.id === "changes" && fileCount > 0
-          ? String(fileCount)
-          : tab.id === "stash" && stashCount > 0
-            ? String(stashCount)
-            : undefined,
+      badge: tabBadge(tab.id, fileCount, stashCount),
     }))
     return ui.box({ w: "full", px: 8, py: 4, fill: "bg-base" }, [
       ui.tabs({
@@ -1125,15 +1142,11 @@ export default plugin.defineWindow((ctx) => {
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     if (state.commits.length === 0) {
-      nodes.push(
-        messageBox(
-          filterRef
-            ? I18n.T("history.emptyBranch")
-            : state.overview?.head
-              ? I18n.T("history.emptyScope")
-              : I18n.T("history.emptyNew"),
-        ),
-      )
+      let emptyMessage: string
+      if (filterRef) emptyMessage = I18n.T("history.emptyBranch")
+      else if (state.overview?.head) emptyMessage = I18n.T("history.emptyScope")
+      else emptyMessage = I18n.T("history.emptyNew")
+      nodes.push(messageBox(emptyMessage))
       return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
     }
     const list = ui.virtualList({
@@ -1398,11 +1411,7 @@ export default plugin.defineWindow((ctx) => {
                 [
                   formatDate(selectedBranch.date),
                   selectedBranch.upstream ? I18n.T("branch.upstream", { name: selectedBranch.upstream }) : I18n.T("branch.noUpstream"),
-                  selectedBranch.gone
-                    ? I18n.T("branch.upstreamGone")
-                    : selectedBranch.ahead > 0 || selectedBranch.behind > 0
-                      ? `↑${selectedBranch.ahead} ↓${selectedBranch.behind}`
-                      : I18n.T("branch.upToDate"),
+                  trackingSummary(selectedBranch),
                 ].join(" · "),
                 { size: 11, color: "text-weaker", wrap: true },
               ),
@@ -1421,7 +1430,7 @@ export default plugin.defineWindow((ctx) => {
               ui.row({ key: `tag:${tag.name}`, w: "full", gap: 8, align: "center" }, [
                 ui.badge({ key: `tag:${tag.name}:badge`, text: tag.name, variant: "warning", mono: true }),
                 ui.text(tag.target.slice(0, 7), { size: 10, color: "text-weaker", mono: true }),
-                ui.text(tag.date, { size: 10, color: "text-weaker" }),
+                ui.text(relativeIsoDate(tag.date), { size: 10, color: "text-weaker" }),
                 ui.text(tag.subject, { size: 10, color: "text-weaker", grow: 1, truncate: true }),
               ]),
             ),
@@ -1442,34 +1451,16 @@ export default plugin.defineWindow((ctx) => {
     if (state.stashes.length === 0) {
       list = messageBox(I18n.T("stash.empty"))
     } else {
-      list = ui.col(
-        { key: "stash-list", w: "full", gap: 4, px: 10, py: 8 },
-        state.stashes.map((stash) => {
-          const selected = state.selectedStash === stash.selector
-          const row = ui.row(
-            {
-              key: `stash:${stash.selector}`,
-              w: "full",
-              px: 8,
-              py: 6,
-              gap: 8,
-              align: "center",
-              radius: ROW_RADIUS,
-              fill: selected ? "surface-selected" : undefined,
-              hover: "surface-hover",
-              onPress: () => {
-                void loadStashPreview(state, stash.selector)
-              },
-            },
-            [
-              ui.badge({ key: `stash:${stash.selector}:badge`, text: stash.selector, variant: "subtle", mono: true }),
-              ui.text(stash.message, { size: 12, grow: 1, truncate: true }),
-              ui.text(stash.date, { size: 10, color: "text-weaker" }),
-            ],
-          )
-          return row
-        }),
-      )
+      list = ui.virtualList({
+        key: "stash-list",
+        w: "full",
+        grow: 1,
+        count: state.stashes.length,
+        estimatedRowHeight: STASH_ROW_HEIGHT,
+        version: `${state.version}:${state.stashes.length}:${state.selectedStash ?? ""}`,
+        rowKey: (index) => state.stashes[index]?.selector ?? String(index),
+        renderRow: (index) => buildStashRow(view, state, index),
+      })
     }
     const pane: UiNode[] = []
     if (state.stashPreviewLoading) pane.push(ui.text(I18n.T("stash.loadingPreview"), { size: 11, color: "text-weak" }))
@@ -1497,6 +1488,33 @@ export default plugin.defineWindow((ctx) => {
       nodes.push(list)
     }
     return ui.col({ w: "full", grow: 1, gap: 0 }, nodes)
+  }
+
+  function buildStashRow(view, state, index: number): UiNode {
+    const stash = state.stashes[index]
+    if (!stash) return ui.box({})
+    const selected = state.selectedStash === stash.selector
+    return ui.row(
+      {
+        key: `stash:${stash.selector}`,
+        w: "full",
+        px: 8,
+        py: 6,
+        gap: 8,
+        align: "center",
+        radius: ROW_RADIUS,
+        fill: selected ? "surface-selected" : undefined,
+        hover: "surface-hover",
+        onPress: () => {
+          void loadStashPreview(state, stash.selector)
+        },
+      },
+      [
+        ui.badge({ key: `stash:${stash.selector}:badge`, text: stash.selector, variant: "subtle", mono: true }),
+        ui.text(stash.message, { size: 12, grow: 1, truncate: true }),
+        ui.text(relativeIsoDate(stash.date), { size: 10, color: "text-weaker" }),
+      ],
+    )
   }
 
   function buildHelp(view, state): UiNode {
@@ -1533,16 +1551,12 @@ export default plugin.defineWindow((ctx) => {
   }
 
   function buildPanel(view, state): UiNode {
-    const body =
-      state.tab === "history"
-        ? buildHistory(view, state)
-        : state.tab === "changes"
-          ? buildChanges(view, state)
-          : state.tab === "branches"
-            ? buildBranches(view, state)
-            : state.tab === "stash"
-              ? buildStash(view, state)
-              : buildHelp(view, state)
+    let body: UiNode
+    if (state.tab === "history") body = buildHistory(view, state)
+    else if (state.tab === "changes") body = buildChanges(view, state)
+    else if (state.tab === "branches") body = buildBranches(view, state)
+    else if (state.tab === "stash") body = buildStash(view, state)
+    else body = buildHelp(view, state)
     // minH: 0 — this root column is a flex item of the host's panel-body;
     // without it the min-height:auto floor (= content height) would grow the
     // body past the panel instead of handing the remainder to the scroll

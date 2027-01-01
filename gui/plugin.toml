@@ -7,7 +7,8 @@ entry = "init.ts"
 description = "Local read-only Git overview panel: commit graph, branches, merges, tags, diffs, unpushed commits, stash (view-only)."
 capabilities = ["server-rpc"]
 
-# Persisted panel settings (diff layout and branch filter), keyed per
-# repository directory — they survive sessions and app restarts.
+# Persisted panel settings (diff layout, scope, branch filter and the last
+# expanded commit), keyed per repository directory — they survive sessions
+# and app restarts.
 [[stores]]
 name = "settings"
