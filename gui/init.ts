@@ -845,7 +845,17 @@ export default plugin.defineWindow((ctx) => {
     if (doc) {
       // Grow inside the resizable split pane — the divider sets the visible height
       // and the host persists a dragged height per pane key.
-      return ui.diffView({ key, w: "full", grow: 1, diff: doc, mode: mode })
+      // The mode is part of the widget key on purpose: switching unified<->split
+      // changes the diff's row count (split pairs lines into roughly half as many
+      // rows), and a memoized virtual list that keeps the stale, larger count
+      // indexes past the end of the shrunk rows and panics the host process
+      // (rune #12363, "stale-row-bounds" — the bounds-check guard for it is not
+      // in desktop 2.6.7). A mode-scoped key forces a fresh widget, which is the
+      // caller-side memo invalidation the rune fix recommends: the virtual list
+      // rebuilds at the new row count instead of going stale. Trade-off: the
+      // diff's scroll position resets when the mode is toggled (scrolling itself
+      // is unaffected before and after the toggle).
+      return ui.diffView({ key: `${key}:${mode}`, w: "full", grow: 1, diff: doc, mode: mode })
     }
     if (!text) return null
     return ui.box(
