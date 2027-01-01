@@ -17,15 +17,20 @@ One panel, five tabs:
   scope switch (**HEAD** / **Local** / **All**). Expand a commit to see its details; the
   patch pane opens on the first file's diff — click any file to switch to it, and click
   the selected file again to return to the whole patch. Multi-file commits stay readable
-  one file at a time. Unpushed commits carry a warning badge, and a header counter shows how far
-  the current branch is ahead of its base. When a branch filter is active (see Branches),
-  the graph narrows to the commits reachable from that branch.
-- **Changes** — working-tree, staged and untracked files, sectioned, with a native diff
-  viewer. A **Unified / Split** switch in the header flips every diff pane between the
-  unified and the side-by-side layout.
+  one file at a time. Badges mark refs (HEAD, branches, tags) — hover for the full name —
+  and unpushed commits carry a warning. The header shows the current branch and how far it
+  is ahead of its base, flags in-progress operations (merge, rebase, cherry-pick, …) and
+  counts your stashes. When a branch filter is active (see Branches), the graph narrows to
+  the commits reachable from that branch.
+- **Changes** — the working-tree changes of the current checkout, grouped into conflicts,
+  untracked, staged and unstaged files, with a native diff viewer. A **Unified / Split**
+  switch in the header flips every diff pane between the unified and the side-by-side
+  layout.
 - **Branches** — local and remote branches with *current* / *gone* / *ahead-behind*
   badges, plus tags. Click a branch to see its details (tip commit, upstream, tracking)
-  and to filter the History graph to it.
+  and to filter the History graph to it — click it again, or press **Clear** in the
+  History toolbar, to lift the filter. Branch management (checkout, merge, delete) is
+  intentionally not part of this panel.
 - **Stash** — list and preview your stashes (**view-only**).
 - **Help** — built-in documentation for every tab, the privacy model and the known
   limitations.
