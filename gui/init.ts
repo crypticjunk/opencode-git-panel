@@ -1504,6 +1504,12 @@ export default plugin.defineWindow((ctx) => {
     const stash = state.stashes[index]
     if (!stash) return ui.box({})
     const selected = state.selectedStash === stash.selector
+    // Align the selector badges: the font is monospace, so trailing-space-padding
+    // every label to the longest selector's width (stash@{length-1}) makes all
+    // badges equal and the message column start at the same x on every row.
+    // Display-only: the text stays the real git selector (spaces only), so
+    // stash.selector (preview/copy) and git's stash@{N} remain exact.
+    const padTo = `stash@{${Math.max(0, state.stashes.length - 1)}}`.length
     return ui.row(
       {
         key: `stash:${stash.selector}`,
@@ -1520,7 +1526,7 @@ export default plugin.defineWindow((ctx) => {
         },
       },
       [
-        ui.badge({ key: `stash:${stash.selector}:badge`, text: stash.selector, variant: "subtle", mono: true }),
+        ui.badge({ key: `stash:${stash.selector}:badge`, text: stash.selector.padEnd(padTo), variant: "subtle", mono: true }),
         ui.text(stash.message, { size: 12, grow: 1, truncate: true }),
         ui.text(relativeIsoDate(stash.date), { size: 10, color: "text-weaker" }),
       ],
