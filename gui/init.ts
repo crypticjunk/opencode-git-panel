@@ -182,6 +182,7 @@ interface State {
   stashPreviewLoading: boolean
   stashPreviewError?: string
   stashDiffDoc?: unknown
+  stashDiffText?: string
 }
 
 export default plugin.defineWindow((ctx) => {
@@ -528,6 +529,19 @@ export default plugin.defineWindow((ctx) => {
     }
   }
 
+  /** Rebuild every cached diff document from its stored patch text. The
+   *  DiffDocument's internal state (rows, the cached opposite-mode layout and
+   *  the visible-row cursor) is what rune's switch_mode remaps, and reusing one
+   *  document across a unified/split switch is what trips the stale-row bounds
+   *  on runtimes without the bounds-check. Rebuilding gives the new widget a
+   *  pristine state, so the mount-time mode switch has nothing stale to remap. */
+  function rebuildDiffDocs(state: State) {
+    if (state.commitDiffDoc && state.commitDiffText) setDiffDoc(state, "commitDiffDoc", state.commitDiffText)
+    if (state.commitFileDiffDoc && state.commitFileDiffText) setDiffDoc(state, "commitFileDiffDoc", state.commitFileDiffText)
+    if (state.fileDiffDoc && state.fileDiffText) setDiffDoc(state, "fileDiffDoc", state.fileDiffText)
+    if (state.stashDiffDoc && state.stashDiffText) setDiffDoc(state, "stashDiffDoc", state.stashDiffText)
+  }
+
   async function toggleCommit(state: State, hash: string) {
     if (state.expandedHash === hash) {
       state.expandedHash = undefined
@@ -692,12 +706,14 @@ export default plugin.defineWindow((ctx) => {
       state.selectedStash = undefined
       state.stashPreview = null
       setDiffDoc(state, "stashDiffDoc", undefined)
+      state.stashDiffText = undefined
       bump(state)
       return
     }
     state.selectedStash = selector
     state.stashPreview = null
     setDiffDoc(state, "stashDiffDoc", undefined)
+    state.stashDiffText = undefined
     state.stashPreviewError = undefined
     state.stashPreviewLoading = true
     bump(state)
@@ -705,6 +721,7 @@ export default plugin.defineWindow((ctx) => {
       const preview = await call<StashPreview>(state, "stashShow", { cwd: cwdOf(state), selector })
       if (state.selectedStash !== selector) return
       state.stashPreview = preview
+      state.stashDiffText = preview.patch
       setDiffDoc(state, "stashDiffDoc", preview.patch)
     } catch (error) {
       if (state.selectedStash !== selector) return
@@ -935,6 +952,10 @@ export default plugin.defineWindow((ctx) => {
             const next = event.value as DiffMode | undefined
             if (!next || next === state.diffMode) return
             state.diffMode = next
+            // Rebuild the cached diff documents so the new widgets get pristine
+            // state (see rebuildDiffDocs) instead of one whose rows/layout the
+            // switch already remapped.
+            rebuildDiffDocs(state)
             persistSettings(state)
             bump(state)
           }),
